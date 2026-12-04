@@ -113,7 +113,7 @@ fn probe_ssh_github(path_env: &str) -> (bool, Option<String>) {
             "-o",
             "ConnectTimeout=10",
             "-o",
-            "StrictHostKeyChecking=accept-new",
+            "StrictHostKeyChecking=yes",
             "git@github.com",
         ])
         .env("PATH", path_env)
@@ -246,7 +246,7 @@ fn ensure_github_ssh_config_in_dir(ssh_dir: &Path) -> Result<bool> {
 }
 
 /// Configures local SSH defaults (`~/.ssh/config` + macOS keychain agent load
-/// + `gh auth setup-git`) so non-interactive Nix SSH fetches against GitHub
+/// + `gh` SSH protocol) so non-interactive Nix SSH fetches against GitHub
 /// succeed without prompts.
 pub fn configure_nix_ssh() -> Result<ConfigureNixSshResult> {
     let home = dirs::home_dir().context("Could not determine home directory")?;
@@ -267,10 +267,6 @@ pub fn configure_nix_ssh() -> Result<ConfigureNixSshResult> {
 
     let _ = Command::new("gh")
         .args(["config", "set", "git_protocol", "ssh", "--host", "github.com"])
-        .env("PATH", &path_env)
-        .output();
-    let _ = Command::new("gh")
-        .args(["auth", "setup-git", "--hostname", "github.com"])
         .env("PATH", &path_env)
         .output();
 
