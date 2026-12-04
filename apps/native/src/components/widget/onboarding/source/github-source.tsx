@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/pagination";
 import type { GithubRepo } from "@/ipc/types";
 import { FlakeDirChooser } from "@/components/widget/controls/flake-dir-chooser";
+import { GitHubLocalSshGuide } from "@/components/widget/onboarding/source/github-local-ssh-guide";
 import { applyImportResult } from "@/hooks/use-darwin-config";
 import { useImportConfig } from "@/hooks/use-import-config";
 import {
@@ -753,6 +754,8 @@ export function GitHubSource({ onImported }: GitHubSourceProps) {
           {disconnecting ? "Disconnecting…" : "Disconnect"}
         </button>
       </div>
+
+      <GitHubLocalSshGuide repos={repos ?? []} />
 
       {error ? (
         <div

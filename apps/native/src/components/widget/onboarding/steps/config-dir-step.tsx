@@ -32,7 +32,7 @@ const METHODS: { id: Method; label: string; blurb: string; icon: StepIcon }[] = 
   {
     id: "github",
     label: "GitHub",
-    blurb: "Pull your flake straight from a public repository. No local git required.",
+    blurb: "Pull your flake from a public or private repo, with guided local GitHub CLI and Nix SSH setup.",
     icon: GitHubLogoIcon,
   },
   {
