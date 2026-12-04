@@ -24,8 +24,9 @@ const CelebrationOverlay = lazy(() =>
     default: m.CelebrationOverlay,
   })),
 );
-import { onboardingActions, useOnboarding, useViewModel } from "@nixmac/state";
+import { onboardingActions, useOnboarding, useUiState, useViewModel } from "@nixmac/state";
 import { useApply } from "@/hooks/use-apply";
+import { useFixWithAi } from "@/hooks/use-fix-with-ai";
 import { tauriAPI } from "@/ipc/api";
 import { client } from "@/lib/orpc";
 import { isAiFixableRebuildError } from "@/lib/errors";
@@ -43,17 +44,18 @@ type BuildStatus = "idle" | "running" | "error" | "success";
 
 export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps) {
   const { handleApply } = useApply();
+  const { fixWithAi } = useFixWithAi();
   const rebuildStatus = useViewModel((s) => s.rebuildStatus);
   const rawLines = useViewModel((s) => s.rebuildLog.rawLines);
   const configDir = useViewModel((s) => s.preferences?.configDir ?? "");
   const host = useViewModel((s) => s.preferences?.hostAttr ?? "this-mac");
   const celebrating = useOnboarding((s) => s.celebrating);
+  const isFixingWithAi = useUiState((s) => s.isGenerating);
+  const fixError = useUiState((s) => s.error);
 
   const [started, setStarted] = useState(false);
   const [dismissedCelebration, setDismissedCelebration] = useState(false);
   const [trackedOutcome, setTrackedOutcome] = useState<"success" | "error" | null>(null);
-  const [isFixingWithAi, setIsFixingWithAi] = useState(false);
-  const [fixError, setFixError] = useState<string | null>(null);
   const [fixCompleteMessage, setFixCompleteMessage] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
@@ -126,7 +128,6 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
   // Runs the "first" build as part of onboarding. Before it can do that, it needs
   // to apply any selected "tracking" customizations.
   async function runFirstBuild() {
-    setFixError(null);
     setFixCompleteMessage(null);
     setStarted(true);
 
@@ -148,25 +149,17 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
 
   async function handleFixWithAi() {
     if (isFixingWithAi) return;
-    const error = (
+    const fallbackError =
       rebuildStatus?.errorMessage ??
-      rawLines.filter((line) => /error|failed|fatal/i.test(line)).slice(-5).join("\n")
-    ).trim();
-    if (!error) return;
+      rawLines.filter((line) => /error|failed|fatal/i.test(line)).slice(-5).join("\n");
+    if (!fallbackError.trim()) return;
 
-    setIsFixingWithAi(true);
-    setFixError(null);
     setFixCompleteMessage(null);
-    try {
-      await client.darwin.fixWithAi({
-        error,
-        errorType: rebuildStatus?.errorType ?? null,
-      });
-      setFixCompleteMessage("AI updated your Nix configuration. Click Retry build to verify the fix.");
-    } catch (err: unknown) {
-      setFixError(err instanceof Error ? err.message : String(err));
-    } finally {
-      setIsFixingWithAi(false);
+    await fixWithAi(rebuildStatus?.errorMessage ? undefined : fallbackError);
+    if (!useUiState.getState().error) {
+      setFixCompleteMessage(
+        "AI updated your Nix configuration. Click Retry build to verify the fix.",
+      );
     }
   }
 
