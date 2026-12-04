@@ -1307,6 +1307,40 @@ total: number;
  */
 hasMore: boolean }
 
+/**
+ * Result of probing whether Homebrew is installed on this Mac.
+ */
+export type HomebrewCheckResult = { 
+/**
+ * Whether `brew` is installed and callable.
+ */
+installed: boolean; 
+/**
+ * Detected `brew --version` header line, when installed.
+ */
+version: string | null }
+
+/**
+ * Status of the Homebrew onboarding installation flow.
+ */
+export type HomebrewInstallState = { 
+/**
+ * Whether Homebrew is installed; `None` until first checked.
+ */
+installed: boolean | null; 
+/**
+ * True while an install run is in flight.
+ */
+installing: boolean; 
+/**
+ * Current installer phase ("command-line-tools", "downloading", "installing"); `None` when idle.
+ */
+installPhase: string | null; 
+/**
+ * Error from the last finished run, if it failed.
+ */
+lastError: string | null }
+
 export type HomebrewItem = { name: string; version: string | null; itemType: HomebrewItemType }
 
 export type HomebrewItemType = "tap" | "cask" | "brew"
@@ -2130,7 +2164,10 @@ export type Procedures = {
   homebrew: {
     addItems: Client<Record<never, never>, AddItemsInput, ConfigEditApplyResult, Error>
     applyDiff: Client<Record<never, never>, ApplyDiffInput, ConfigEditApplyResult, Error>
+    checkInstall: Client<Record<never, never>, void, HomebrewCheckResult, Error>
     getStateDiff: Client<Record<never, never>, void, HomebrewState, Error>
+    installStart: Client<Record<never, never>, void, OkResult, Error>
+    installState: Client<Record<never, never>, void, HomebrewInstallState, Error>
   }
   launchd: {
     applyItems: Client<Record<never, never>, ApplyItemsInput, ConfigEditApplyResult, Error>

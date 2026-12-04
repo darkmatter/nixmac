@@ -323,6 +323,14 @@ export const orpcHandlers: Record<string, OrpcHandler> = {
     lastChecked: Date.now(),
   }),
   "homebrew.applyDiff": async () => ({ ok: true, count: 0 }),
+  "homebrew.checkInstall": async () => ({ installed: true, version: "Homebrew 4.5.0" }),
+  "homebrew.installState": async () => ({
+    installed: true,
+    installing: false,
+    installPhase: null,
+    lastError: null,
+  }),
+  "homebrew.installStart": async () => okResult(),
   "launchd.scanItems": async () => [],
   "scanner.scanDefaults": async () => ({ defaults: [], totalScanned: 0 }),
   "billing.state": async () => ({

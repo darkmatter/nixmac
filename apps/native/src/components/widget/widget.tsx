@@ -30,6 +30,7 @@ import {
 } from "@/components/widget/steps";
 import { surfaceRecoveryReport } from "@/hooks/use-feedback-on-recovery";
 import { useGitOperations } from "@/hooks/use-git-operations";
+import { useHomebrewInstall } from "@/hooks/use-homebrew-install";
 import { useNixInstall } from "@/hooks/use-nix-install";
 import { usePanicHandler } from "@/hooks/use-panic-handler";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -57,6 +58,7 @@ export function DarwinWidget() {
   const step = useCurrentStep();
   const { getInitialStatus } = useGitOperations();
   const { checkNix } = useNixInstall();
+  const { checkHomebrew } = useHomebrewInstall();
   const { checkPermissions } = usePermissions();
 
   // Experimental: spin the mascot in a corner indicator while evolving/building
@@ -174,6 +176,7 @@ export function DarwinWidget() {
         enterStage("permissions");
         await checkPermissions();
         enterStage("nix");
+        await checkHomebrew().catch(() => {});
         await checkNix();
         enterStage("repository");
         await getInitialStatus();
