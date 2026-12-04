@@ -32,11 +32,12 @@ export type RebuildErrorCode = (typeof REBUILD_ERROR_CODES)[keyof typeof REBUILD
 
 /**
  * True when a rebuild failure should be followed by a permissions re-probe.
- * App Management failures stay in the rebuild error panel because macOS does
- * not expose a reliable grant probe for that TCC service.
  */
 export function isProbeablePermissionRebuildError(errorCode: string | null | undefined): boolean {
-  return errorCode === REBUILD_ERROR_CODES.FULL_DISK_ACCESS;
+  return (
+    errorCode === REBUILD_ERROR_CODES.FULL_DISK_ACCESS ||
+    errorCode === REBUILD_ERROR_CODES.APP_MANAGEMENT
+  );
 }
 
 /**
