@@ -37,6 +37,24 @@ vi.mock("@/lib/orpc", async () => {
       connectStart: () => mockConnectStart(),
       status: () => mockGitHubStatus(),
       listRepos: () => mockListRepos(),
+      localAuthStatus: async () => ({
+        ghInstalled: false,
+        ghAuthenticated: false,
+        ghLogin: null,
+        ghUsesSsh: false,
+        sshAuthenticated: false,
+        sshLogin: null,
+        sshConfigReady: false,
+        privateRepos: [],
+      }),
+      configureNixSsh: async () => ({ ok: true, message: "Configured." }),
+      verifyNixPrivateRepo: async (input: { repoRef: string }) => ({
+        ok: true,
+        repoRef: input.repoRef,
+        rev: "abc1234",
+        message: `Verified ${input.repoRef}`,
+        error: null,
+      }),
     },
   };
   return { client, orpc: createTanstackQueryUtils(client) };

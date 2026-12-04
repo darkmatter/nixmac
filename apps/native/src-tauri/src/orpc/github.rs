@@ -3,7 +3,8 @@
 use super::{OrpcCtx, helpers::internal_err};
 use crate::commands::config;
 use crate::shared_types::{
-    GithubBootstrapStatus, GithubConnectStart, GithubRepo, GithubStatus, ImportConfigResult,
+    ConfigureNixSshResult, GithubBootstrapStatus, GithubConnectStart, GithubLocalAuthStatus,
+    GithubRepo, GithubStatus, ImportConfigResult, NixPrivateRepoVerifyResult,
 };
 use crate::sync;
 use orpc::*;
@@ -21,6 +22,12 @@ struct GithubBootstrapStatusInput {
 struct GithubImportInput {
     repo_ref: String,
     dir_name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct VerifyNixPrivateRepoInput {
+    repo_ref: String,
 }
 
 fn github_err(cmd: &str, error: impl std::fmt::Display) -> ORPCError {
@@ -73,6 +80,37 @@ async fn import(ctx: OrpcCtx, input: GithubImportInput) -> Result<ImportConfigRe
         .map_err(|error| internal_err("github.import", error))
 }
 
+async fn local_auth_status(
+    _ctx: OrpcCtx,
+    _input: (),
+) -> Result<GithubLocalAuthStatus, ORPCError> {
+    tauri::async_runtime::spawn_blocking(crate::system::github_local_auth::probe_local_auth)
+        .await
+        .map_err(|error| github_err("github.localAuthStatus", error))
+}
+
+async fn configure_nix_ssh(
+    _ctx: OrpcCtx,
+    _input: (),
+) -> Result<ConfigureNixSshResult, ORPCError> {
+    tauri::async_runtime::spawn_blocking(crate::system::github_local_auth::configure_nix_ssh)
+        .await
+        .map_err(|error| github_err("github.configureNixSsh", error))?
+        .map_err(|error| github_err("github.configureNixSsh", error))
+}
+
+async fn verify_nix_private_repo(
+    _ctx: OrpcCtx,
+    input: VerifyNixPrivateRepoInput,
+) -> Result<NixPrivateRepoVerifyResult, ORPCError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::system::github_local_auth::verify_nix_private_repo_access(&input.repo_ref)
+    })
+    .await
+    .map_err(|error| github_err("github.verifyNixPrivateRepo", error))?
+    .map_err(|error| github_err("github.verifyNixPrivateRepo", error))
+}
+
 pub fn routes() -> Router<OrpcCtx> {
     router! {
         "github" => {
@@ -98,6 +136,16 @@ pub fn routes() -> Router<OrpcCtx> {
                 .input(orpc_specta::specta::<GithubImportInput>())
                 .output(orpc_specta::specta::<ImportConfigResult>())
                 .handler(import),
+            "localAuthStatus" => os::<OrpcCtx>()
+                .output(orpc_specta::specta::<GithubLocalAuthStatus>())
+                .handler(local_auth_status),
+            "configureNixSsh" => os::<OrpcCtx>()
+                .output(orpc_specta::specta::<ConfigureNixSshResult>())
+                .handler(configure_nix_ssh),
+            "verifyNixPrivateRepo" => os::<OrpcCtx>()
+                .input(orpc_specta::specta::<VerifyNixPrivateRepoInput>())
+                .output(orpc_specta::specta::<NixPrivateRepoVerifyResult>())
+                .handler(verify_nix_private_repo),
         },
     }
 }

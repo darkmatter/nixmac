@@ -96,3 +96,45 @@ pub struct GithubRepo {
     /// Whether a `flake.nix` exists at the default branch root.
     pub has_flake: bool,
 }
+
+/// Local GitHub CLI (`gh`) and SSH readiness for Nix private repository access.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubLocalAuthStatus {
+    /// Whether the `gh` binary is installed on PATH.
+    pub gh_installed: bool,
+    /// Whether `gh auth status` reports an authenticated `github.com` session.
+    pub gh_authenticated: bool,
+    /// Authenticated `gh` login, when detected.
+    pub gh_login: Option<String>,
+    /// Whether `gh` is configured to use SSH as its git protocol.
+    pub gh_uses_ssh: bool,
+    /// Whether non-interactive `ssh -T git@github.com` authenticated cleanly.
+    pub ssh_authenticated: bool,
+    /// GitHub username reported by `ssh -T git@github.com`, when authenticated.
+    pub ssh_login: Option<String>,
+    /// Whether `~/.ssh/config` includes a `github.com` host entry for non-interactive Nix SSH.
+    pub ssh_config_ready: bool,
+    /// Private `owner/repo` names discovered via local `gh`, when authenticated.
+    pub private_repos: Vec<String>,
+}
+
+/// Result of configuring local SSH / `gh` defaults for Nix.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigureNixSshResult {
+    pub ok: bool,
+    pub message: String,
+}
+
+/// Result of verifying that Nix itself can fetch a private GitHub repo via SSH.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct NixPrivateRepoVerifyResult {
+    pub ok: bool,
+    pub repo_ref: String,
+    /// Commit SHA resolved by `nix eval builtins.fetchGit`, proving private SSH access.
+    pub rev: Option<String>,
+    pub message: String,
+    pub error: Option<String>,
+}
