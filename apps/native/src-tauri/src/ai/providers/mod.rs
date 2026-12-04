@@ -307,6 +307,106 @@ pub fn create_provider<R: Runtime>(
     }
 }
 
+/// Create a completion provider for interactive diagnostics (such as build-failure
+/// help), preferring the user's configured evolve provider/model and falling
+/// back to the summary provider when no evolve provider is configured.
+pub fn create_diagnostic_provider<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<Box<dyn ChatCompletionProvider>> {
+    let evolve_provider = crate::storage::store::get_evolve_provider(app)
+        .ok()
+        .flatten()
+        .and_then(crate::utils::non_empty_trimmed_string);
+
+    let Some(provider) = evolve_provider else {
+        return create_provider(Some(app));
+    };
+
+    let evolve_model = crate::storage::store::get_evolve_model(app)
+        .ok()
+        .flatten()
+        .and_then(crate::utils::non_empty_trimmed_string);
+    let env_settings = crate::env::settings_from_app(Some(app));
+
+    match provider.as_str() {
+        "claude" | "codex" | "opencode" => {
+            let tool = match provider.as_str() {
+                "claude" => CliTool::Claude,
+                "codex" => CliTool::Codex,
+                _ => CliTool::OpenCode,
+            };
+            let model = evolve_model.unwrap_or(provider);
+            Ok(Box::new(CliCompletionClient::new(tool, model)))
+        }
+        "ollama" => {
+            let model = evolve_model.ok_or_else(|| {
+                anyhow::anyhow!("No Ollama model configured. Please select a model in Settings.")
+            })?;
+            let base_url = crate::storage::store::get_ollama_api_base_url(app)
+                .ok()
+                .flatten()
+                .or_else(|| crate::env::optional(env_settings.ollama_api_base.clone()))
+                .unwrap_or_else(|| DEFAULT_OLLAMA_API_BASE.to_string());
+            Ok(Box::new(OllamaClient::new(&base_url, &model)))
+        }
+        "openai_compatible" => {
+            let model = evolve_model.ok_or_else(|| {
+                anyhow::anyhow!(
+                    "No OpenAI-compatible model configured. Please select a model in Settings."
+                )
+            })?;
+            let base_url = crate::storage::store::get_openai_compatible_api_base_url(app)
+                .ok()
+                .flatten()
+                .or_else(|| crate::env::optional(env_settings.openai_compatible_api_base.clone()))
+                .ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "No OpenAI-compatible base URL configured. Please set it in Settings."
+                    )
+                })?;
+            let api_key = crate::storage::store::get_effective_openai_compatible_api_key(app)?
+                .unwrap_or_else(|| "none".to_string());
+            Ok(Box::new(OpenAIClient::new(&api_key, &base_url, &model)))
+        }
+        NIXMAC_PROVIDER => {
+            let api_key = crate::storage::store::get_device_api_key(app)?
+                .ok_or_else(|| anyhow::anyhow!("Sign in to nixmac hosted inference first."))?;
+            let base_url = nixmac_llm_api_base(&crate::storage::store::get_web_server_url()?);
+            let model = evolve_model
+                .unwrap_or_else(|| crate::ai::defaults::nixmac_summary_model().to_string());
+            Ok(Box::new(OpenAIClient::new(&api_key, &base_url, &model)))
+        }
+        "openai" => {
+            let model = evolve_model
+                .unwrap_or_else(|| crate::ai::defaults::openai_summary_model().to_string());
+            let (key, base_url) =
+                crate::storage::store::get_effective_openai_provider_credential(app)?
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "No OpenAI API key found. Please add your API key in Settings."
+                        )
+                    })?;
+            let model = model.strip_prefix("openai/").unwrap_or(&model).to_string();
+            Ok(Box::new(OpenAIClient::new(&key, base_url, &model)))
+        }
+        "openrouter" => {
+            let model = openrouter_model_slug_or_default(
+                evolve_model,
+                crate::ai::defaults::openrouter_summary_model(),
+            );
+            let (key, base_url) =
+                crate::storage::store::get_effective_openrouter_provider_credential(app)?
+                    .ok_or_else(|| {
+                        anyhow::anyhow!(
+                            "No OpenRouter API key found. Please add your API key in Settings."
+                        )
+                    })?;
+            Ok(Box::new(OpenAIClient::new(&key, base_url, &model)))
+        }
+        _ => create_provider(Some(app)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

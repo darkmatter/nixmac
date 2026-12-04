@@ -141,6 +141,32 @@ pub struct HomebrewInstallState {
     pub last_error: Option<String>,
 }
 
+/// One concrete troubleshooting step proposed by the LLM for a failed build.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildFailureStep {
+    /// Short action heading.
+    pub title: String,
+    /// Specific explanation referencing the error/file/package from the build log.
+    pub detail: String,
+    /// Optional terminal command the user can run, when helpful.
+    pub command: Option<String>,
+}
+
+/// Structured LLM diagnosis for a failed nix-darwin build.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildFailureDiagnosis {
+    /// Plain-English summary of why this build failed.
+    pub summary: String,
+    /// Specific root cause extracted from the error output.
+    pub likely_cause: String,
+    /// Concrete, ordered steps to resolve the failure.
+    pub steps: Vec<BuildFailureStep>,
+    /// Whether nixmac's AI agent can plausibly fix this by editing the Nix config.
+    pub can_auto_fix: bool,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum LaunchdItemType {
     LaunchAgent,

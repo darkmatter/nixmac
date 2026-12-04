@@ -4,15 +4,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   CheckCircle2,
-  CircleAlert,
   Loader2,
   Play,
   RotateCcw,
   Sparkles,
   Terminal,
-  Wrench,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { BuildFailureHelp } from "@/components/widget/feedback/build-failure-help";
 import { StepShell } from "@/components/widget/onboarding/step-shell";
 import { InferenceSetup } from "@/components/widget/onboarding/inference/inference-setup";
 import { collectTrackedCustomizationSources } from "@/components/widget/onboarding/lib/customizations";
@@ -29,6 +28,7 @@ import { onboardingActions, useOnboarding, useViewModel } from "@nixmac/state";
 import { useApply } from "@/hooks/use-apply";
 import { tauriAPI } from "@/ipc/api";
 import { client } from "@/lib/orpc";
+import { isAiFixableRebuildError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { getTelemetry } from "@/lib/telemetry/instance";
 import type { InferenceConfig } from "@/components/widget/onboarding/lib/inference";
@@ -41,23 +41,6 @@ interface BuildStepProps {
 
 type BuildStatus = "idle" | "running" | "error" | "success";
 
-/** Common first-build failures surfaced as quick fixes. */
-const FIXES = [
-  {
-    title: "Typo in a package or option name",
-    detail:
-      "An unknown attribute (like a misspelled package) is the most common first-build failure. Nix points to the file and line — open it and fix the highlighted spot.",
-  },
-  {
-    title: "Stale flake inputs",
-    detail: "Run nix flake update to refresh pinned inputs, then rebuild.",
-  },
-  {
-    title: "Uncommitted changes",
-    detail: "Nix only sees committed files in a flake. Commit your changes, then retry.",
-  },
-];
-
 export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps) {
   const { handleApply } = useApply();
   const rebuildStatus = useViewModel((s) => s.rebuildStatus);
@@ -69,6 +52,9 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
   const [started, setStarted] = useState(false);
   const [dismissedCelebration, setDismissedCelebration] = useState(false);
   const [trackedOutcome, setTrackedOutcome] = useState<"success" | "error" | null>(null);
+  const [isFixingWithAi, setIsFixingWithAi] = useState(false);
+  const [fixError, setFixError] = useState<string | null>(null);
+  const [fixCompleteMessage, setFixCompleteMessage] = useState<string | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
 
   const command = `nix build ${configDir || "."}#darwinConfigurations.${host}.system`;
@@ -140,6 +126,8 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
   // Runs the "first" build as part of onboarding. Before it can do that, it needs
   // to apply any selected "tracking" customizations.
   async function runFirstBuild() {
+    setFixError(null);
+    setFixCompleteMessage(null);
     setStarted(true);
 
     // Keep this outside handleApply, which is also used for ordinary rebuilds
@@ -156,6 +144,30 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
     setTrackedOutcome(null);
     getTelemetry().captureEvent({ name: "first_build_started" });
     void handleApply();
+  }
+
+  async function handleFixWithAi() {
+    if (isFixingWithAi) return;
+    const error = (
+      rebuildStatus?.errorMessage ??
+      rawLines.filter((line) => /error|failed|fatal/i.test(line)).slice(-5).join("\n")
+    ).trim();
+    if (!error) return;
+
+    setIsFixingWithAi(true);
+    setFixError(null);
+    setFixCompleteMessage(null);
+    try {
+      await client.darwin.fixWithAi({
+        error,
+        errorType: rebuildStatus?.errorType ?? null,
+      });
+      setFixCompleteMessage("AI updated your Nix configuration. Click Retry build to verify the fix.");
+    } catch (err: unknown) {
+      setFixError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setIsFixingWithAi(false);
+    }
   }
 
   return (
@@ -230,40 +242,19 @@ export function BuildStep({ hasInference, onConfigureInference }: BuildStepProps
         </div>
       </div>
 
-      {/* Help panel on failure */}
+      {/* LLM-powered help panel on failure */}
       {status === "error" ? (
-        <div className="mt-4 rounded-xl border border-destructive/30 bg-destructive/5 p-4">
-          <div className="mb-3 flex items-center gap-2">
-            <span className="flex size-7 items-center justify-center rounded-full bg-destructive/15 text-destructive">
-              <CircleAlert className="size-4" aria-hidden="true" />
-            </span>
-            <div>
-              <p className="font-semibold text-sm">Build failed — let&apos;s fix it</p>
-              <p className="text-muted-foreground text-xs">
-                Your Mac was not changed. Try the most likely fixes, then retry.
-              </p>
-            </div>
-          </div>
-          <ul className="flex flex-col gap-2">
-            {FIXES.map((fix) => (
-              <li
-                key={fix.title}
-                className="flex gap-3 rounded-lg border border-border bg-card p-3"
-              >
-                <Wrench
-                  className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <div>
-                  <p className="font-medium text-sm">{fix.title}</p>
-                  <p className="text-pretty text-muted-foreground text-xs leading-relaxed">
-                    {fix.detail}
-                  </p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <BuildFailureHelp
+          errorMessage={rebuildStatus?.errorMessage}
+          errorType={rebuildStatus?.errorType}
+          rawLines={rawLines}
+          hasInference={hasInference}
+          canFixWithAi={isAiFixableRebuildError(rebuildStatus?.errorType)}
+          onFixWithAi={handleFixWithAi}
+          isFixingWithAi={isFixingWithAi}
+          fixError={fixError}
+          fixCompleteMessage={fixCompleteMessage}
+        />
       ) : null}
 
       {/* Inference requirement — surfaces while the build runs if it was skipped

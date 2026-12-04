@@ -108,6 +108,8 @@ fn main() {
         .register::<shared_types::HomebrewInstallDataEvent>()
         .register::<shared_types::HomebrewInstallEndEvent>()
         .register::<shared_types::RebuildStatus>()
+        .register::<shared_types::BuildFailureStep>()
+        .register::<shared_types::BuildFailureDiagnosis>()
         .register::<shared_types::NixInstallPhase>()
         .register::<shared_types::NixInstallErrorType>()
         .register::<shared_types::NixInstallProgressEvent>()
