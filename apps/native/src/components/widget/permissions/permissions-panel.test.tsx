@@ -373,4 +373,42 @@ describe("PermissionsPanel — the unattended sync helper row", () => {
     });
     expect(screen.getByText("The unattended sync helper is disabled and has been removed.")).toBeTruthy();
   });
+
+  it("renders App Management as Required and opens System Settings when requested", async () => {
+    permissionsState.mockReturnValue({
+      permissions: [
+        {
+          id: "app-management",
+          name: "App Management",
+          description: "Required so darwin-rebuild can update apps it manages",
+          required: true,
+          canRequestProgrammatically: false,
+          status: "pending",
+          instructions: "Open System Settings → Privacy & Security → App Management and enable nixmac.",
+        },
+      ],
+      allRequiredGranted: false,
+      checkedAt: null,
+    });
+    mockRequest.mockResolvedValue({
+      id: "app-management",
+      status: "pending",
+      instructions: "Open System Settings → Privacy & Security → App Management and enable nixmac.",
+    });
+
+    await panel();
+
+    expect(screen.getByText("App Management")).toBeTruthy();
+    expect(screen.getByText("Required")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Open Settings/i }));
+
+    await waitFor(() => {
+      expect(mockRequest).toHaveBeenCalledWith("app-management");
+      expect(
+        screen.getByText(
+          "nixmac opened System Settings → Privacy & Security → App Management. Enable nixmac there, then return here.",
+        ),
+      ).toBeTruthy();
+    });
+  });
 });
