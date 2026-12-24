@@ -7,8 +7,8 @@ use crate::privileged_helper::{
     sync_agent::{self, SyncAgentStatus},
 };
 use crate::shared_types::{
-    AppManagementCheckResult, BuildCheckResult, EtcClobberCheckResult, EvolveCancelResult,
-    OkResult, RebuildStatus, RollbackResult,
+    AppManagementCheckResult, BuildCheckResult, BuildFailureDiagnosis, EtcClobberCheckResult,
+    EvolveCancelResult, OkResult, RebuildStatus, RollbackResult,
 };
 use crate::system::helper_permission;
 use orpc::*;
@@ -34,6 +34,14 @@ struct FixWithAiInput {
     error: String,
     /// Backend error classification (`RebuildErrorType`), when known.
     error_type: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Type)]
+#[serde(rename_all = "camelCase")]
+struct DiagnoseBuildFailureInput {
+    error_message: Option<String>,
+    error_type: Option<String>,
+    log_lines: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Type)]
@@ -107,6 +115,20 @@ async fn fix_with_ai(ctx: OrpcCtx, input: FixWithAiInput) -> Result<(), ORPCErro
     evolve::run_fix(ctx.app, input.error, input.error_type)
         .await
         .map_err(|error| internal_err("darwin.fixWithAi", error))
+}
+
+async fn diagnose_build_failure(
+    ctx: OrpcCtx,
+    input: DiagnoseBuildFailureInput,
+) -> Result<BuildFailureDiagnosis, ORPCError> {
+    crate::rebuild::diagnose::diagnose_build_failure(
+        &ctx.app,
+        input.error_message,
+        input.error_type,
+        input.log_lines,
+    )
+    .await
+    .map_err(|error| internal_err("darwin.diagnoseBuildFailure", error))
 }
 
 async fn evolve_cancel(_ctx: OrpcCtx, _input: ()) -> Result<EvolveCancelResult, ORPCError> {
@@ -266,6 +288,10 @@ pub fn routes() -> Router<OrpcCtx> {
         "fixWithAi" => os::<OrpcCtx>()
             .input(orpc_specta::specta::<FixWithAiInput>())
             .handler(fix_with_ai),
+        "diagnoseBuildFailure" => os::<OrpcCtx>()
+            .input(orpc_specta::specta::<DiagnoseBuildFailureInput>())
+            .output(orpc_specta::specta::<BuildFailureDiagnosis>())
+            .handler(diagnose_build_failure),
         "evolveCancel" => os::<OrpcCtx>()
             .output(orpc_specta::specta::<EvolveCancelResult>())
             .handler(evolve_cancel),

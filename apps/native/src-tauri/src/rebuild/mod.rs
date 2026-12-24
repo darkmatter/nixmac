@@ -3,6 +3,7 @@
 
 pub mod activation_path;
 pub mod darwin;
+pub mod diagnose;
 pub mod finalize_apply;
 pub mod finalize_restore;
 pub mod out_link;

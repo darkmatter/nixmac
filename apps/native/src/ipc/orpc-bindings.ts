@@ -155,6 +155,44 @@ passed: boolean;
  */
 output: string }
 
+/**
+ * Structured LLM diagnosis for a failed nix-darwin build.
+ */
+export type BuildFailureDiagnosis = { 
+/**
+ * Plain-English summary of why this build failed.
+ */
+summary: string; 
+/**
+ * Specific root cause extracted from the error output.
+ */
+likelyCause: string; 
+/**
+ * Concrete, ordered steps to resolve the failure.
+ */
+steps: BuildFailureStep[]; 
+/**
+ * Whether nixmac's AI agent can plausibly fix this by editing the Nix config.
+ */
+canAutoFix: boolean }
+
+/**
+ * One concrete troubleshooting step proposed by the LLM for a failed build.
+ */
+export type BuildFailureStep = { 
+/**
+ * Short action heading.
+ */
+title: string; 
+/**
+ * Specific explanation referencing the error/file/package from the build log.
+ */
+detail: string; 
+/**
+ * Optional terminal command the user can run, when helpful.
+ */
+command: string | null }
+
 export type Change = { id: number; hash: string; filename: string; diff: string; lineCount: number; createdAt: number; ownSummaryId: number }
 
 export type ChangeSummary = { id: number; title: string; description: string; 
@@ -391,6 +429,8 @@ export type DecryptionIdentityLocality =
  * Found at a conventional path on this machine.
  */
 "machine"
+
+export type DiagnoseBuildFailureInput = { errorMessage: string | null; errorType: string | null; logLines: string[] | null }
 
 export type EnumVariant = { value: string; label: string }
 
@@ -2142,6 +2182,7 @@ export type Procedures = {
     buildCheck: Client<Record<never, never>, void, BuildCheckResult, Error>
     checkAppManagement: Client<Record<never, never>, void, AppManagementCheckResult, Error>
     checkEtcClobber: Client<Record<never, never>, void, EtcClobberCheckResult, Error>
+    diagnoseBuildFailure: Client<Record<never, never>, DiagnoseBuildFailureInput, BuildFailureDiagnosis, Error>
     evolve: Client<Record<never, never>, EvolveInput, void, Error>
     evolveAnswer: Client<Record<never, never>, EvolveAnswerInput, OkResult, Error>
     evolveCancel: Client<Record<never, never>, void, EvolveCancelResult, Error>

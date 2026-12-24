@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button";
 import { EtcClobberConflictList } from "@/components/widget/overlays/etc-clobber-conflict-list";
+import { BuildFailureHelp } from "@/components/widget/feedback/build-failure-help";
 import { useFixWithAi } from "@/hooks/use-fix-with-ai";
 import { useRebuildStream } from "@/hooks/use-rebuild-stream";
 import { useRollback } from "@/hooks/use-rollback";
@@ -10,6 +11,8 @@ import {
   getRebuildSystemSafetyMessage,
   isAiFixableRebuildError,
 } from "@/lib/errors";
+import { modelForProvider } from "@/lib/providers/ai-models";
+import { isInferenceConfigured } from "@/lib/providers/ai-provider-validation";
 import { cn } from "@/lib/utils";
 import type { RebuildErrorType, RebuildLine, RebuildNotice } from "@/types/rebuild";
 import { uiActions, useUiState, useViewModel } from "@nixmac/state";
@@ -364,6 +367,13 @@ export function RebuildOverlayPanel() {
   const lines = useViewModel((state) => state.rebuildLog.lines);
   const rawLines = useViewModel((state) => state.rebuildLog.rawLines);
   const notices = useViewModel((state) => state.rebuildLog.notices);
+  const evolveProvider = useViewModel((state) => state.preferences?.evolveProvider ?? null);
+  const evolveModel = useViewModel((state) =>
+    state.preferences
+      ? modelForProvider(state.preferences.evolveModels, state.preferences.evolveProvider)
+      : null,
+  );
+  const hasInference = isInferenceConfigured(evolveProvider, evolveModel);
   const context = useUiState((state) => state.rebuildContext);
   const dismissed = useUiState((state) => state.rebuildPanelDismissed);
   const etcClobber = useUiState((state) => state.etcClobber);
@@ -484,10 +494,20 @@ export function RebuildOverlayPanel() {
                     </p>
                   )}
 
-                  {/* Suggestion */}
-                  <p className="max-w-xl text-center text-sm text-zinc-300">
-                    {getRebuildErrorSuggestion(errorType)}
-                  </p>
+                  {/* LLM diagnosis for build/evaluation failures; static guidance for system/permission flows */}
+                  {!isRollback && hasInference && isAiFixableRebuildError(errorType) ? (
+                    <BuildFailureHelp
+                      variant="overlay"
+                      errorMessage={errorMessage}
+                      errorType={errorType}
+                      rawLines={rawLines}
+                      hasInference={hasInference}
+                    />
+                  ) : (
+                    <p className="max-w-xl text-center text-sm text-zinc-300">
+                      {getRebuildErrorSuggestion(errorType)}
+                    </p>
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>

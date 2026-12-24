@@ -274,6 +274,18 @@ export const orpcHandlers: Record<string, OrpcHandler> = {
       error: null,
     };
   },
+  "darwin.diagnoseBuildFailure": async () => ({
+    summary: "A package or option in your configuration could not be evaluated by Nix.",
+    likelyCause: "Check the failing attribute referenced in the build log.",
+    steps: [
+      {
+        title: "Update the failing Nix expression",
+        detail: "Fix the referenced option or package name, then retry the build.",
+        command: null,
+      },
+    ],
+    canAutoFix: true,
+  }),
   "evolveState.get": async () => {
     const { viewModelActions } = await import("@nixmac/state");
     return viewModelActions.getState().evolve ?? baseEvolveState();
