@@ -153,6 +153,9 @@ fn main() {
         .register::<shared_types::GithubBootstrapStatus>()
         .register::<shared_types::GithubConnectStart>()
         .register::<shared_types::GithubStatus>()
+        .register::<shared_types::GithubLocalAuthStatus>()
+        .register::<shared_types::ConfigureNixSshResult>()
+        .register::<shared_types::NixPrivateRepoVerifyResult>()
         .register::<shared_types::GithubRepo>();
 
     let shared_output_path = manifest_dir.join("../src/ipc/types.ts");

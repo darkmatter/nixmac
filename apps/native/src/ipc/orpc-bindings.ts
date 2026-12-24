@@ -349,6 +349,11 @@ displayName: string;
  */
 description?: string | null; fields: ConfigFieldSchema[] }
 
+/**
+ * Result of configuring local SSH / `gh` defaults for Nix.
+ */
+export type ConfigureNixSshResult = { ok: boolean; message: string }
+
 export type DecryptSecretInput = { secretId: string }
 
 /**
@@ -1106,6 +1111,43 @@ interval: number | null }
 export type GithubImportInput = { repoRef: string; dirName: string | null }
 
 /**
+ * Local GitHub CLI (`gh`) and SSH readiness for Nix private repository access.
+ */
+export type GithubLocalAuthStatus = { 
+/**
+ * Whether the `gh` binary is installed on PATH.
+ */
+ghInstalled: boolean; 
+/**
+ * Whether `gh auth status` reports an authenticated `github.com` session.
+ */
+ghAuthenticated: boolean; 
+/**
+ * Authenticated `gh` login, when detected.
+ */
+ghLogin: string | null; 
+/**
+ * Whether `gh` is configured to use SSH as its git protocol.
+ */
+ghUsesSsh: boolean; 
+/**
+ * Whether non-interactive `ssh -T git@github.com` authenticated cleanly.
+ */
+sshAuthenticated: boolean; 
+/**
+ * GitHub username reported by `ssh -T git@github.com`, when authenticated.
+ */
+sshLogin: string | null; 
+/**
+ * Whether `~/.ssh/config` includes a `github.com` host entry for non-interactive Nix SSH.
+ */
+sshConfigReady: boolean; 
+/**
+ * Private `owner/repo` names discovered via local `gh`, when authenticated.
+ */
+privateRepos: string[] }
+
+/**
  * A repository the installation can access, returned by `github_list_repos`.
  */
 export type GithubRepo = { 
@@ -1554,6 +1596,15 @@ prefetching: boolean;
  * Error from the last finished run, if it failed.
  */
 lastError: string | null }
+
+/**
+ * Result of verifying that Nix itself can fetch a private GitHub repo via SSH.
+ */
+export type NixPrivateRepoVerifyResult = { ok: boolean; repoRef: string; 
+/**
+ * Commit SHA resolved by `nix eval builtins.fetchGit`, proving private SSH access.
+ */
+rev: string | null; message: string; error: string | null }
 
 /**
  * Generic acknowledgement returned by fire-and-forget commands.
@@ -2042,6 +2093,8 @@ version: string;
  */
 notes: string | null }
 
+export type VerifyNixPrivateRepoInput = { repoRef: string }
+
 export type VerifyOtpInput = { email: string; otp: string; name: string }
 
 export type WriteFileInput = { relPath: string; content: string }
@@ -2151,11 +2204,14 @@ export type Procedures = {
   github: {
     bootstrapStart: Client<Record<never, never>, void, GithubConnectStart, Error>
     bootstrapStatus: Client<Record<never, never>, GithubBootstrapStatusInput, GithubBootstrapStatus, Error>
+    configureNixSsh: Client<Record<never, never>, void, ConfigureNixSshResult, Error>
     connectStart: Client<Record<never, never>, void, GithubConnectStart, Error>
     disconnect: Client<Record<never, never>, void, void, Error>
     import: Client<Record<never, never>, GithubImportInput, ImportConfigResult, Error>
     listRepos: Client<Record<never, never>, void, GithubRepo[], Error>
+    localAuthStatus: Client<Record<never, never>, void, GithubLocalAuthStatus, Error>
     status: Client<Record<never, never>, void, GithubStatus, Error>
+    verifyNixPrivateRepo: Client<Record<never, never>, VerifyNixPrivateRepoInput, NixPrivateRepoVerifyResult, Error>
   }
   history: {
     generateFrom: Client<Record<never, never>, GenerateHistoryFromInput, void, Error>
