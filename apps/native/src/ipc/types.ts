@@ -102,7 +102,7 @@ serverUrl: string;
  * stored Better Auth device API key. Hosted models and brokered GitHub
  * requests share this credential.
  */
-webApiAuthReady: boolean;
+webApiAuthReady: boolean; 
 /**
  * The web-origin account associated with the device API key, when known.
  */
@@ -1514,6 +1514,66 @@ total: number;
  * True when more pages remain beyond this page (offset + items.len() < total).
  */
 hasMore: boolean }
+
+/**
+ * Result of probing whether Homebrew is installed on this Mac.
+ */
+export type HomebrewCheckResult = { 
+/**
+ * Whether `brew` is installed and callable.
+ */
+installed: boolean; 
+/**
+ * Detected `brew --version` header line, when installed.
+ */
+version: string | null }
+
+/**
+ * Payload for `homebrew:install:data`.
+ */
+export type HomebrewInstallDataEvent = { 
+/**
+ * Output chunk emitted during the Homebrew install.
+ */
+chunk: string }
+
+/**
+ * Payload for `homebrew:install:end`.
+ */
+export type HomebrewInstallEndEvent = { 
+/**
+ * Whether installation succeeded and Homebrew is now detected.
+ */
+ok: boolean; 
+/**
+ * Exit/status code for the install operation.
+ */
+code: number; 
+/**
+ * Human-readable error detail on failure.
+ */
+error: string | null }
+
+/**
+ * Status of the Homebrew onboarding installation flow.
+ */
+export type HomebrewInstallState = { 
+/**
+ * Whether Homebrew is installed; `None` until first checked.
+ */
+installed: boolean | null; 
+/**
+ * True while an install run is in flight.
+ */
+installing: boolean; 
+/**
+ * Current installer phase ("command-line-tools", "downloading", "installing"); `None` when idle.
+ */
+installPhase: string | null; 
+/**
+ * Error from the last finished run, if it failed.
+ */
+lastError: string | null }
 
 export type HomebrewItem = { name: string; version: string | null; itemType: HomebrewItemType }
 

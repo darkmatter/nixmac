@@ -29,6 +29,7 @@ export const initialOnboardingState: OnboardingStateValues = {
 	trackedCustomizations: [],
 	trackedCustomizationSources: {},
 	inferenceSetupDraft: initialInferenceSetupDraft,
+	homebrewSkipped: false,
 	inferenceDeferred: false,
 	celebrating: false,
 	viewingStep: null,
@@ -46,6 +47,8 @@ export type OnboardingActions = {
 		draft: Partial<InferenceSetupDraft["hosted"]>,
 	) => void;
 	setByokInferenceDraft: (draft: Partial<InferenceSetupDraft["byok"]>) => void;
+	/** Skip Homebrew setup for this session. */
+	setHomebrewSkipped: (homebrewSkipped: boolean) => void;
 	/** Defer inference to the build step (inline setup runs alongside the build). */
 	deferInference: () => void;
 	/** Keep the success celebration mounted after the build gate is satisfied. */
@@ -90,6 +93,7 @@ export const onboardingStore = create<OnboardingStore>()((set) => ({
 				},
 			},
 		})),
+	setHomebrewSkipped: (homebrewSkipped) => set({ homebrewSkipped }),
 	deferInference: () => set({ inferenceDeferred: true, viewingStep: null }),
 	setCelebrating: (celebrating) => set({ celebrating }),
 	setViewingStep: (viewingStep) => set({ viewingStep }),
@@ -108,6 +112,7 @@ const {
 	setInferenceSetupDraft,
 	setHostedInferenceDraft,
 	setByokInferenceDraft,
+	setHomebrewSkipped,
 	deferInference,
 	setCelebrating,
 	setViewingStep,
@@ -126,6 +131,7 @@ export const onboardingActions: OnboardingActions & {
 	setInferenceSetupDraft,
 	setHostedInferenceDraft,
 	setByokInferenceDraft,
+	setHomebrewSkipped,
 	deferInference,
 	setCelebrating,
 	setViewingStep,

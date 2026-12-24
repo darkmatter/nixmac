@@ -81,6 +81,26 @@ pub struct NixDarwinRebuildEndEvent {
     pub error: Option<String>,
 }
 
+/// Payload for `homebrew:install:data`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HomebrewInstallDataEvent {
+    /// Output chunk emitted during the Homebrew install.
+    pub chunk: String,
+}
+
+/// Payload for `homebrew:install:end`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct HomebrewInstallEndEvent {
+    /// Whether installation succeeded and Homebrew is now detected.
+    pub ok: bool,
+    /// Exit/status code for the install operation.
+    pub code: i32,
+    /// Human-readable error detail on failure.
+    pub error: Option<String>,
+}
+
 /// Known rebuild/activation failure categories.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
