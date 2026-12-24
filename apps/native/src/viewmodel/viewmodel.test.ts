@@ -512,7 +512,7 @@ describe("view model sync", () => {
     stop();
   });
 
-  it("keeps App Management failures in the rebuild error panel instead of re-probing permissions", async () => {
+  it("re-probes permissions when a rebuild fails with app_management", async () => {
     const stop = await startRebuildSync();
 
     apiMocks.listeners.get("rebuild_status_changed")?.({
@@ -526,7 +526,7 @@ describe("view model sync", () => {
       }),
     });
 
-    expect(apiMocks.refreshPermissions).not.toHaveBeenCalled();
+    expect(apiMocks.refreshPermissions).toHaveBeenCalledTimes(1);
 
     stop();
   });

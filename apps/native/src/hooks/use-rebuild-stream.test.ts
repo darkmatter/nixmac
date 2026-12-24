@@ -94,7 +94,7 @@ describe("useRebuildStream", () => {
     expect(mocks.refreshGitStatus).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the rebuild panel visible for unprobeable App Management failures", async () => {
+  it("dismisses the rebuild panel for probeable App Management failures", async () => {
     await triggerAndFinish(
       applyEndPayload({
         error_type: REBUILD_ERROR_CODES.APP_MANAGEMENT,
@@ -102,7 +102,7 @@ describe("useRebuildStream", () => {
       }),
     );
 
-    expect(useUiState.getState().rebuildPanelDismissed).toBe(false);
+    expect(useUiState.getState().rebuildPanelDismissed).toBe(true);
     expect(mocks.refreshGitStatus).toHaveBeenCalledTimes(1);
   });
 });

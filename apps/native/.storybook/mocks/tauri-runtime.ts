@@ -43,12 +43,12 @@ const defaultPermissions = [
     id: "app-management",
     name: "App Management",
     description:
-      "Recommended so darwin-rebuild can update apps it manages (e.g. linking apps into /Applications)",
-    required: false,
+      "Required so darwin-rebuild can update apps it manages (e.g. linking apps into /Applications)",
+    required: true,
     canRequestProgrammatically: false,
     status: "granted",
     instructions:
-      "Open System Settings -> Privacy & Security -> App Management and enable nixmac. Granting Full Disk Access also covers this.",
+      "First make sure nixmac is in your Applications folder. Then open System Settings → Privacy & Security → App Management and enable nixmac.",
   },
 ];
 
