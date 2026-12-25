@@ -76,6 +76,8 @@ lib.mkIf (!config.container.isBuilding) {
     pkgs.process-compose
   ]
   ++ lib.optionals (pkgs.stdenv.isDarwin) [
+    # `aws` for ops/scripts/release/upload-r2.sh, which runs on the macOS builder.
+    pkgs.awscli2
     pkgs.apple-sdk_15
     pkgs.lldb
     pkgs.llvmPackages.bintools

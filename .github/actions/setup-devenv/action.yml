@@ -23,28 +23,46 @@ runs:
     # is downloadable.
     # Key namespace v2: v1 pointers were saved while cachix pushes were
     # silently failing (403), so they reference paths no cache can serve.
+    - name: Compute devenv profile key
+      if: ${{ inputs.install-devenv == 'true' }}
+      id: devenv-key
+      shell: bash
+      env:
+        PROFILE_KEY: devenv-profile-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devenv.nix', 'devenv.yaml', 'devenv.lock', 'flake.nix', 'flake.lock', 'treefmt.nix', 'nix/**') }}
+      run: echo "key=$PROFILE_KEY" >> "$GITHUB_OUTPUT"
+
     # Fast path: on self-hosted runners with clean:false, .devenv/profile
-    # persists between runs. If the symlink resolves to a valid nix store
-    # path, skip the entire cache restore + substitute + build chain.
+    # persists between runs. If it was built from the same inputs as this
+    # checkout and still resolves to a valid nix store path, skip the entire
+    # cache restore + substitute + build chain. The recorded key matters: a
+    # store path stays valid after devenv.nix changes, so validity alone would
+    # keep serving a profile without newly added packages.
     - name: Check existing devenv profile
       if: ${{ inputs.install-devenv == 'true' }}
       id: devenv-existing
       shell: bash
+      env:
+        PROFILE_KEY: ${{ steps.devenv-key.outputs.key }}
       run: |
         set -euo pipefail
+        ok=false
         if [[ -L .devenv/profile ]]; then
           profile_path="$(readlink -f .devenv/profile)"
-          if nix path-info "$profile_path" >/dev/null 2>&1; then
-            echo "ok=true" >> "$GITHUB_OUTPUT"
-            echo "profile_path=$profile_path" >> "$GITHUB_OUTPUT"
+          if [[ "$(cat .devenv/ci-profile-key 2>/dev/null || true)" != "$PROFILE_KEY" ]]; then
+            echo "::notice::.devenv/profile was built from different inputs; refreshing."
+          elif nix path-info "$profile_path" >/dev/null 2>&1; then
+            ok=true
             echo "✓ Existing devenv profile is valid: $profile_path"
           else
-            echo "ok=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::devenv/profile store path is gone; rebuilding."
+            echo "::notice::.devenv/profile store path is gone; rebuilding."
           fi
-        else
-          echo "ok=false" >> "$GITHUB_OUTPUT"
         fi
+        # Forget the old key before replacing the profile, so an interrupted
+        # refresh is never mistaken for a finished one.
+        if [[ "$ok" != "true" ]]; then
+          rm -f .devenv/ci-profile-key
+        fi
+        echo "ok=$ok" >> "$GITHUB_OUTPUT"
 
     - name: Restore devenv profile pointer
       if: ${{ inputs.install-devenv == 'true' && steps.devenv-existing.outputs.ok != 'true' }}
@@ -52,7 +70,7 @@ runs:
       uses: actions/cache/restore@v5
       with:
         path: .devenv-ci
-        key: devenv-profile-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('devenv.nix', 'devenv.yaml', 'devenv.lock', 'flake.nix', 'flake.lock', 'treefmt.nix', 'nix/**') }}
+        key: ${{ steps.devenv-key.outputs.key }}
 
     - name: Substitute cached devenv profile
       if: ${{ inputs.install-devenv == 'true' && steps.devenv-existing.outputs.ok != 'true' && steps.devenv-cache.outputs.cache-hit == 'true' }}
@@ -202,6 +220,8 @@ runs:
     - name: Add devenv tools to PATH
       if: ${{ inputs.install-devenv == 'true' }}
       shell: bash
+      env:
+        PROFILE_KEY: ${{ steps.devenv-key.outputs.key }}
       run: |
         set -euo pipefail
 
@@ -210,6 +230,7 @@ runs:
         if [[ -L .devenv/profile ]]; then
           profile_path="$(readlink -f .devenv/profile)"
           echo "${profile_path}/bin" >> "$GITHUB_PATH"
+          echo "$PROFILE_KEY" > .devenv/ci-profile-key
         else
           echo "ERROR: .devenv/profile symlink not found"
           exit 1
