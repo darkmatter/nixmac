@@ -111,12 +111,18 @@ runs:
     - name: Install devenv
       if: ${{ inputs.install-devenv == 'true' && steps.devenv-existing.outputs.ok != 'true' && steps.devenv-realise.outputs.ok != 'true' }}
       shell: bash
+      # The steps that download flake inputs authenticate with the job token.
+      # Self-hosted runners can carry an expired GitHub token in their own
+      # nix.conf, which makes every GitHub download fail with HTTP 401.
+      env:
+        NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
       run: nix build github:cachix/devenv/v2.1.2 --out-link "${RUNNER_TEMP}/devenv-cli"
 
     - name: Build devenv profile
       if: ${{ inputs.install-devenv == 'true' && steps.devenv-existing.outputs.ok != 'true' && steps.devenv-realise.outputs.ok != 'true' }}
       shell: bash
       env:
+        NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
         NIXPKGS_ALLOW_UNFREE: 1
         XDG_DATA_HOME: ${{ runner.temp }}/devenv-xdg-data
       run: |
@@ -127,6 +133,7 @@ runs:
       if: ${{ inputs.install-devenv == 'true' && steps.devenv-existing.outputs.ok != 'true' && steps.devenv-realise.outputs.ok != 'true' }}
       shell: bash
       env:
+        NIX_CONFIG: "access-tokens = github.com=${{ github.token }}"
         NIXPKGS_ALLOW_UNFREE: 1
         # Must match the Build step so devenv reuses the same state dir.
         XDG_DATA_HOME: ${{ runner.temp }}/devenv-xdg-data
