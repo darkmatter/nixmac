@@ -19,6 +19,10 @@ set -euo pipefail
 export AWS_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID"
 export AWS_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY"
 export AWS_DEFAULT_REGION="${AWS_DEFAULT_REGION:-auto}"
+# AWS CLI 2.23+ adds checksum headers and trailers to every upload by default.
+# They are an AWS extension that S3-compatible stores like R2 may reject, so
+# send them only when the S3 API requires one.
+export AWS_REQUEST_CHECKSUM_CALCULATION=when_required
 
 VERSION="$RELEASE_VERSION"
 UPDATE_CHANNEL="${UPDATE_CHANNEL:-stable}"
