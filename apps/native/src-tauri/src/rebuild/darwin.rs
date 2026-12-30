@@ -9,6 +9,7 @@ use crate::privileged_helper::{
 };
 use crate::rebuild::activation_path;
 use crate::system::helper_permission;
+use crate::system::pull_request_build::is_pull_request_build;
 use crate::utils::nix_string_literal;
 use chrono::Local;
 use log::{error, info, warn};
@@ -810,6 +811,11 @@ impl activation_path::ApplyEnvironment for AppActivation<'_> {
     }
 
     fn registration_status(&self) -> Result<helper_service::RegistrationStatus, String> {
+        // A pull request build never registers a helper. The installed app's is no
+        // reason to refuse: the shared activation lock keeps the two apart.
+        if is_pull_request_build(self.app) {
+            return Ok(helper_service::RegistrationStatus::NotFound);
+        }
         helper_service::registration_status().map_err(|error| format!("{error:#}"))
     }
 

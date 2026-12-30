@@ -160,7 +160,7 @@ pub fn describe(report: &Reconciled) -> String {
         }
         Reconciled::Displaced(displacement) => sentence(displacement),
         Reconciled::PullRequestBuild => {
-            "This is a pull request build. It leaves the unattended sync helper to your installed nixmac and asks for your password instead.".to_string()
+            "This is a pull request build, so it leaves the unattended sync helper to your installed nixmac.".to_string()
         }
         Reconciled::ServiceDefinitionBroken => {
             sentence(&"this app's helper service definition is broken")

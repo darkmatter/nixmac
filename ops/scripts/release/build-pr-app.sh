@@ -19,7 +19,8 @@ PR_APP_DIR="$REPO_ROOT/target/pr-app"
 
 # The app reads its identifier to keep its hands off what it would otherwise
 # share with the installed nixmac (src-tauri/src/system/pull_request_build.rs).
-# Without the LaunchDaemon plist, macOS cannot register a second helper either.
+# Without the LaunchDaemon plist, macOS cannot register a second helper either,
+# and an empty updater key makes the copy refuse every update.
 config=$(jq -nc --arg name "nixmac-pr$1" --arg identifier "com.darkmatter.nixmac.pr$1" '{
 	productName: $name,
 	identifier: $identifier,

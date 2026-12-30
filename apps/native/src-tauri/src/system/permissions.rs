@@ -13,6 +13,7 @@
 use crate::privileged_helper::reconcile::Reconciled;
 pub(crate) use crate::shared_types::{Permission, PermissionStatus, PermissionsState};
 use crate::system::helper_permission;
+use crate::system::pull_request_build::is_pull_request_build;
 use anyhow::Result;
 use log::{debug, info, warn};
 use std::fs;
@@ -389,6 +390,19 @@ fn check_admin_privileges() -> PermissionStatus {
     }
 }
 
+/// The permissions this app asks for.
+///
+/// A pull request build leaves the helper to the installed nixmac, so it must
+/// not ask for it: the row could never be granted, and onboarding waits for
+/// every required row.
+fn permissions_to_check<R: Runtime>(app: &AppHandle<R>) -> Vec<Permission> {
+    let mut permissions = get_default_permissions();
+    if is_pull_request_build(app) {
+        permissions.retain(|permission| permission.id != "privileged-helper");
+    }
+    permissions
+}
+
 /// Check all permissions and return the current state.
 ///
 /// The helper row is one run of the reconciliation function, which is also how
@@ -402,7 +416,7 @@ pub fn check_all_permissions<R: Runtime>(app: &AppHandle<R>) -> PermissionsState
         return granted_permissions_state();
     }
 
-    let mut permissions = get_default_permissions();
+    let mut permissions = permissions_to_check(app);
     let mut all_required_granted = true; // assume true until proven otherwise
 
     // Fill in each permission status and update all_required_granted on the fly
@@ -650,17 +664,11 @@ fn check_privileged_helper<R: Runtime>(app: &AppHandle<R>) -> Reconciled {
 /// One report as the permission row it produces.
 pub(crate) fn helper_row(report: &Reconciled) -> Permission {
     let (status, detail) = helper_permission::row(report);
-    let permission = privileged_helper_permission(
+    privileged_helper_permission(
         status,
         &detail,
         helper_permission::can_request_programmatically(report),
-    );
-    Permission {
-        // A pull request build can never satisfy this row, so requiring it would
-        // leave onboarding stuck on the permissions step.
-        required: !matches!(report, Reconciled::PullRequestBuild),
-        ..permission
-    }
+    )
 }
 
 /// Best-effort App Management status.
@@ -692,12 +700,6 @@ mod tests {
         assert!(helper_row(&Reconciled::NoHelper).can_request_programmatically);
     }
 
-    #[test]
-    fn the_helper_is_optional_only_in_a_pull_request_build() {
-        assert!(!helper_row(&Reconciled::PullRequestBuild).required);
-        assert!(helper_row(&Reconciled::NoHelper).required);
-    }
-
     /// A bare app handle. The skip flags below short-circuit before anything
     /// reads app state, which is what keeps these tests from probing the real
     /// helper.
@@ -705,6 +707,28 @@ mod tests {
         tauri::test::mock_builder()
             .build(tauri::test::mock_context(tauri::test::noop_assets()))
             .expect("mock app builds")
+    }
+
+    #[test]
+    fn only_a_pull_request_build_does_not_ask_for_the_helper() {
+        for (identifier, asks) in [
+            ("com.darkmatter.nixmac", true),
+            ("com.darkmatter.nixmac.pr716", false),
+        ] {
+            let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+            context.config_mut().identifier = identifier.to_string();
+            let app = tauri::test::mock_builder()
+                .build(context)
+                .expect("mock app builds");
+
+            assert_eq!(
+                permissions_to_check(app.handle())
+                    .iter()
+                    .any(|permission| permission.id == "privileged-helper"),
+                asks,
+                "{identifier}"
+            );
+        }
     }
 
     #[cfg(debug_assertions)]

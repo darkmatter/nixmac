@@ -824,7 +824,7 @@ jobs:
 
           It opens beside your installed nixmac and starts from a fresh setup, with its own settings and keys. It never updates itself or touches the sync helper. Applying a configuration still changes your Mac.
 
-          Built from ${SHA}
+          Built from ${SHA}, merged with its base branch
           EOF
           )
 
