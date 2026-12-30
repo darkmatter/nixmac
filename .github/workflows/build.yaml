@@ -710,6 +710,33 @@ jobs:
           # libraries. Printing the command line help loads all of them.
           usage=$("$APP_PATH/Contents/MacOS/nixmac" evolve --help 2>&1 || true)
           grep -F "Usage: nixmac evolve" <<<"$usage"
+      # TEMPORARY: removed before merge.
+      - name: Open the released and the pull request app together
+        if: github.event_name == 'pull_request' && needs.source.outputs.trusted == 'true'
+        continue-on-error: true
+        run: |
+          REAL=$(find target/release/bundle/macos -name "*.app" -type d)
+          COPY=$(find target/pr-app/macos -name "*.app" -type d)
+          for app in "$REAL" "$COPY"; do
+            plutil -p "$app/Contents/Info.plist"
+            codesign -dv "$app" 2>&1
+            find "$app/Contents/Library" 2>/dev/null || echo "no Contents/Library in $app"
+          done
+          NIXMAC_APP_DATA_DIR="$RUNNER_TEMP/real-data" "$REAL/Contents/MacOS/nixmac" >"$RUNNER_TEMP/real.log" 2>&1 &
+          real_pid=$!
+          sleep 10
+          "$COPY/Contents/MacOS/nixmac" >"$RUNNER_TEMP/copy.log" 2>&1 &
+          copy_pid=$!
+          sleep 25
+          echo "--- still running:"
+          ps -o pid,etime,command -p "$real_pid,$copy_pid" || true
+          lsappinfo list 2>/dev/null | grep -i -A3 nixmac || true
+          ls /tmp | grep nixmac || true
+          ls "$HOME/Library/Application Support" | grep nixmac || true
+          kill "$copy_pid" "$real_pid" || true
+          echo "--- released app log"; tail -n 60 "$RUNNER_TEMP/real.log"
+          echo "--- pull request app log"; tail -n 80 "$RUNNER_TEMP/copy.log"
+          rm -rf "$HOME/Library/Application Support/com.darkmatter.nixmac.pr${{ github.event.pull_request.number }}"
       - name: Upload pull request app
         id: pr-app
         if: github.event_name == 'pull_request' && needs.source.outputs.trusted == 'true'
