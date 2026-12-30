@@ -249,6 +249,8 @@ jobs:
       SOPS_AGE_KEY: ${{ needs.source.outputs.trusted == 'true' && secrets.SOPS_AGE_KEY || '' }}
     permissions:
       contents: write
+    outputs:
+      pr-app-url: ${{ steps.pr-app.outputs.artifact-url }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -512,6 +514,21 @@ jobs:
         working-directory: apps/native
         run: bun run test:unit
 
+      # Every pull request also gets a copy of the app under its own name, so a
+      # reviewer can open it beside their installed nixmac. The build above keeps
+      # the real identity: it is what ships, and the desktop tests drive it.
+      # Forks never get a copy, because it is signed with our certificate.
+      # Built before the certificate import, for the reason noted above.
+      - name: Build pull request app
+        if: github.event_name == 'pull_request' && needs.source.outputs.trusted == 'true'
+        run: bash ops/scripts/release/build-pr-app.sh "$PR_NUMBER"
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          APPLE_SIGNING_IDENTITY: "-"
+          NIXMAC_ENV: production
+          NIXMAC_BUILD_ID: ${{ steps.source.outputs.sha }}
+          NIXMAC_VERSION: ${{ steps.sync-version.outputs.build_version }}
+
       - name: Save sccache
         if: always()
         uses: actions/cache/save@v5
@@ -675,6 +692,32 @@ jobs:
           path: target/release/bundle/macos/*.app
           if-no-files-found: warn
           include-hidden-files: true
+      - name: Sign and notarize pull request app
+        if: github.event_name == 'pull_request' && needs.source.outputs.trusted == 'true'
+        shell: 'sops exec-env ops/secrets/secrets.sops.json "bash -e {0}"'
+        run: |
+          set -euo pipefail
+
+          APP_PATH=$(find target/pr-app/macos -name "*.app" -type d)
+          DMG_PATH=$(find target/pr-app/dmg -name "*.dmg" -type f)
+
+          bash ops/scripts/release/normalize-macos-install-names.sh "$APP_PATH" "$DMG_PATH"
+          bash ops/scripts/release/rebuild-dmg-with-layout.sh "$APP_PATH" "$DMG_PATH"
+          bash ops/scripts/release/notarize.sh "$DMG_PATH"
+          bash ops/scripts/release/check-portable-macos-app.sh "$APP_PATH" "$DMG_PATH"
+
+          # A signed app still aborts at launch when macOS refuses one of its
+          # libraries. Printing the command line help loads all of them.
+          usage=$("$APP_PATH/Contents/MacOS/nixmac" evolve --help 2>&1 || true)
+          grep -F "Usage: nixmac evolve" <<<"$usage"
+      - name: Upload pull request app
+        id: pr-app
+        if: github.event_name == 'pull_request' && needs.source.outputs.trusted == 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          path: target/pr-app/dmg/*.dmg
+          archive: false
+          if-no-files-found: error
       # Create GitHub Release for tag pushes only. The stable channel only
       # updates when a release is created in GitHub (via a pushed v* tag);
       # main pushes land on the develop channel. Skipped for test tags
@@ -724,3 +767,47 @@ jobs:
       - name: Cleanup keychain
         if: always() && needs.source.outputs.trusted == 'true'
         run: bash ops/scripts/release/cleanup-keychain.sh
+
+  # A job of its own, so the build job, which runs pull request code, needs no
+  # permission to comment.
+  pr-app-link:
+    name: Link pull request app
+    needs: build
+    if: github.event_name == 'pull_request' && needs.build.outputs.pr-app-url != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Comment the download link
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ needs.build.outputs.pr-app-url }}
+        run: |
+          set -euo pipefail
+          MARKER='<!-- nixmac-pr-app -->'
+          BODY=$(cat <<EOF
+          ${MARKER}
+          ### 💻 Try this pull request
+
+          [Download nixmac-pr${PR_NUMBER}](${URL}) for Apple silicon. GitHub asks you to sign in first.
+
+          It opens beside your installed nixmac and starts from a fresh setup, with its own settings and keys. It never updates itself or touches the sync helper. Applying a configuration still changes your Mac.
+
+          Built from ${SHA}, merged with its base branch
+          EOF
+          )
+
+          # Keep one comment per pull request, always pointing at the newest build.
+          EXISTING_ID=$(gh api "repos/${REPO}/issues/${PR_NUMBER}/comments" \
+            --paginate --jq ".[] | select(.body | startswith(\"${MARKER}\")) | .id" \
+            | head -n1)
+
+          if [ -n "$EXISTING_ID" ]; then
+            gh api --method PATCH "repos/${REPO}/issues/comments/${EXISTING_ID}" -f body="$BODY" >/dev/null
+          else
+            gh api --method POST "repos/${REPO}/issues/${PR_NUMBER}/comments" -f body="$BODY" >/dev/null
+          fi

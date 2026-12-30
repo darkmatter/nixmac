@@ -66,6 +66,11 @@ fn channel_updater(
 #[tauri::command]
 #[cfg(not(debug_assertions))]
 pub async fn check_update(app: AppHandle) -> Result<Option<shared_types::UpdateInfo>, String> {
+    // A pull request build carries no update key, so it can't install one.
+    if crate::system::pull_request_build::is_pull_request_build(&app) {
+        return Ok(None);
+    }
+
     let channel = selected_update_channel(&app)?;
     let updater = channel_updater(&app, channel)?;
     let update = updater
