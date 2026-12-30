@@ -123,6 +123,8 @@ CI runs the git hooks against all files (treefmt must produce no changes), clipp
 
 Fork PRs and PR runs triggered by Dependabot build an unsigned macOS app and run Storybook snapshots on GitHub-hosted runners. They do not publish signed app artifacts or a Storybook preview. If snapshots drift, download the `storybook-snapshot-diffs` artifact from the workflow run.
 
+Every other PR gets a signed test build. CI comments a download link for `nixmac-pr<number>`, which installs beside the real nixmac with its own settings, keys and permissions. It never updates itself or touches the installed app's sync helper, but applying a configuration in it still changes your Mac.
+
 ## Code generation
 
 If you change Rust types shared with the frontend (`#[specta::Type]` structs, Tauri commands, oRPC procedures), regenerate the bindings from `apps/native`:

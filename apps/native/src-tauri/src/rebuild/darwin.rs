@@ -804,7 +804,7 @@ impl activation_path::ApplyEnvironment for AppActivation<'_> {
     }
 
     fn displacement(&self) -> Option<String> {
-        reconcile::gates_live()
+        reconcile::gates_live(self.app)
             .err()
             .map(|report| helper_permission::describe(&report))
     }

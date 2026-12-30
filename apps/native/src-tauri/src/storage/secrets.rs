@@ -14,8 +14,6 @@ use tauri::{AppHandle, Runtime};
 pub const OPENROUTER_BASE_URL: &str = "https://openrouter.ai/api/v1";
 pub const OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 
-#[cfg(not(debug_assertions))]
-const KEYCHAIN_SERVICE: &str = "com.darkmatter.nixmac";
 #[cfg(debug_assertions)]
 const DEV_SECRET_CACHE_DIR: &str = "/tmp/nixmac-dev-secrets";
 
@@ -41,9 +39,11 @@ where
     fallback()
 }
 
+/// The keychain service is the bundle identifier, so a pull request build keeps
+/// its own keys and never reads or deletes the installed app's.
 #[cfg(not(debug_assertions))]
 fn keychain_store_for<R: Runtime>(app: &AppHandle<R>, key: &str) -> KeychainStore<R> {
-    KeychainStore::new(app.clone(), KEYCHAIN_SERVICE, key)
+    KeychainStore::new(app.clone(), &app.config().identifier, key)
 }
 
 fn sanitize_dev_cache_segment(value: &str) -> String {

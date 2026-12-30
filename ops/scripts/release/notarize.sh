@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Notarize the DMG via Apple notarytool and staple the ticket.
+# Notarize a DMG via Apple notarytool and staple the ticket.
+#
+# Usage: notarize.sh [DMG_PATH]   (default: the release build's DMG)
 #
 # Required env vars (typically from sops):
 #   APPLE_API_KEY_CONTENT  - Contents of the App Store Connect API key (.p8)
@@ -11,7 +13,7 @@ set -euo pipefail
 
 echo "$APPLE_API_KEY_CONTENT" >"$RUNNER_TEMP/AuthKey.p8"
 
-DMG_PATH=$(find target/release/bundle/dmg -name "*.dmg" -type f | head -1)
+DMG_PATH=${1:-$(find target/release/bundle/dmg -name "*.dmg" -type f | head -1)}
 
 if [ -n "$DMG_PATH" ]; then
 	echo "Notarizing $DMG_PATH..."

@@ -650,11 +650,17 @@ fn check_privileged_helper<R: Runtime>(app: &AppHandle<R>) -> Reconciled {
 /// One report as the permission row it produces.
 pub(crate) fn helper_row(report: &Reconciled) -> Permission {
     let (status, detail) = helper_permission::row(report);
-    privileged_helper_permission(
+    let permission = privileged_helper_permission(
         status,
         &detail,
         helper_permission::can_request_programmatically(report),
-    )
+    );
+    Permission {
+        // A pull request build can never satisfy this row, so requiring it would
+        // leave onboarding stuck on the permissions step.
+        required: !matches!(report, Reconciled::PullRequestBuild),
+        ..permission
+    }
 }
 
 /// Best-effort App Management status.
@@ -684,6 +690,12 @@ mod tests {
         assert!(!helper_row(&Reconciled::PendingApproval).can_request_programmatically);
         assert!(helper_row(&Reconciled::AtThisBuild).can_request_programmatically);
         assert!(helper_row(&Reconciled::NoHelper).can_request_programmatically);
+    }
+
+    #[test]
+    fn the_helper_is_optional_only_in_a_pull_request_build() {
+        assert!(!helper_row(&Reconciled::PullRequestBuild).required);
+        assert!(helper_row(&Reconciled::NoHelper).required);
     }
 
     /// A bare app handle. The skip flags below short-circuit before anything

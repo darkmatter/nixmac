@@ -189,6 +189,8 @@ for event, head, actor, triggering_actor, trusted in [
     ]:
         assert step_enabled(mac, step_name, context) == trusted, (event, head, step_name)
     assert step_enabled(mac, "Build unsigned Tauri app", context) != trusted, event
+    for step_name in ["Build pull request app", "Sign and notarize pull request app", "Upload pull request app"]:
+        assert step_enabled(mac, step_name, context) == (trusted and event == "pull_request"), (event, head, step_name)
     assert step_enabled(mac, "Verify artifacts carry the production profile", context), event
     assert step_enabled(mac, "Unit Test frontend", context), event
 

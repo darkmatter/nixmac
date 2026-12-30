@@ -159,6 +159,9 @@ pub fn describe(report: &Reconciled) -> String {
             "nixmac is waiting for a running activation to finish before updating the unattended sync helper.".to_string()
         }
         Reconciled::Displaced(displacement) => sentence(displacement),
+        Reconciled::PullRequestBuild => {
+            "This is a pull request build. It leaves the unattended sync helper to your installed nixmac and asks for your password instead.".to_string()
+        }
         Reconciled::ServiceDefinitionBroken => {
             sentence(&"this app's helper service definition is broken")
         }
@@ -227,6 +230,7 @@ fn nothing_more_to_do(report: &Reconciled) -> bool {
         // service definition is a property of the bundle, read identically every
         // time.
             | Reconciled::Displaced(_)
+            | Reconciled::PullRequestBuild
             | Reconciled::ServiceDefinitionBroken
             | Reconciled::RegistrationUnavailable
     )
@@ -399,6 +403,7 @@ mod tests {
             Reconciled::Removed,
             Reconciled::NoHelper,
             displaced(),
+            Reconciled::PullRequestBuild,
             Reconciled::ServiceDefinitionBroken,
             Reconciled::RegistrationUnavailable,
         ] {

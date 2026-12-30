@@ -44,6 +44,7 @@ use crate::privileged_helper::service::{
 use crate::shared_types::{HelperDecision, HelperPreference};
 use crate::state::preferences;
 use crate::system::install_location::{self, InstallLocation};
+use crate::system::pull_request_build::is_pull_request_build;
 use std::fmt::Display;
 use std::sync::{Mutex, PoisonError, TryLockError};
 use std::time::Duration;
@@ -120,6 +121,10 @@ pub enum Reconciled {
     /// was unregistered, registered, or written, and no later run changes the
     /// answer: the user has to move the app or restart it.
     Displaced(String),
+    /// Final: this is a test copy built from a pull request. The helper belongs
+    /// to the installed nixmac, so this copy never registers, replaces or
+    /// removes one, and activates through the administrator password instead.
+    PullRequestBuild,
     /// The actual bundled plist or executable failed validation.
     ServiceDefinitionBroken,
     /// The bundled definition is present, but ServiceManagement cannot find
@@ -314,7 +319,7 @@ impl<R: Runtime> Environment for LiveEnvironment<'_, R> {
     }
 
     fn gate(&self) -> Result<(), Reconciled> {
-        gates_live()
+        gates_live(self.app)
     }
 
     fn registration_status(&self) -> Result<RegistrationStatus, String> {
@@ -382,13 +387,15 @@ impl<R: Runtime> Environment for LiveEnvironment<'_, R> {
 // The gates.
 // ---------------------------------------------------------------------------
 
-/// The two gates in front of every mutation and every write, over the live
-/// facts.
+/// The gates in front of every mutation and every write, over the live facts.
 ///
 /// Public for one reason: Apply asks the same question before deciding whether
 /// it may touch a helper, and a second implementation of it could disagree with
 /// this one.
-pub fn gates_live() -> Result<(), Reconciled> {
+pub fn gates_live<R: Runtime>(app: &AppHandle<R>) -> Result<(), Reconciled> {
+    if is_pull_request_build(app) {
+        return Err(Reconciled::PullRequestBuild);
+    }
     let location = install_location::locate_app_bundle();
     let on_disk = match &location {
         InstallLocation::Canonical(bundle) => build_id::read_bundle_build_id(bundle),
