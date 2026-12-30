@@ -23,6 +23,12 @@ const pending = new Map<string, number>();
  */
 const failed = new Set<string>();
 let draining = false;
+/** Hash whose model request is currently in flight, if any. It is no longer
+ * in `pending` (the drain loop took it), so without this an overlapping
+ * enqueue — the lazy enqueuer re-runs on every visibility/history change,
+ * and the item still needs summarizing until the request lands — would
+ * queue a second copy of work already running. */
+let inFlight: string | null = null;
 
 export type SummarizeQueueEntry = {
   hash: string;
@@ -40,6 +46,7 @@ export type SummarizeQueueEntry = {
  */
 export function enqueueSummarize(entries: SummarizeQueueEntry[], force = false): void {
   for (const { hash, priority } of entries) {
+    if (hash === inFlight) continue;
     if (failed.has(hash)) {
       if (!force) continue;
       failed.delete(hash);
@@ -73,9 +80,13 @@ async function drain(): Promise<void> {
     while (pending.size > 0) {
       const hash = takeNewest();
       if (!hash) break;
+      inFlight = hash;
       // The user may have hit "Stop analyzing", which clears the UI set —
       // treat missing membership as a cancellation for this hash.
-      if (!useUiState.getState().analyzingHistoryForHashes.has(hash)) continue;
+      if (!useUiState.getState().analyzingHistoryForHashes.has(hash)) {
+        inFlight = null;
+        continue;
+      }
       try {
         await client.history.generateFrom({ commitHash: hash, number: 1 });
       } catch (error) {
@@ -83,6 +94,7 @@ async function drain(): Promise<void> {
         console.warn(`[summarize-queue] failed for ${hash}, skipping:`, error);
         failed.add(hash);
       } finally {
+        inFlight = null;
         uiActions.removeAnalyzingHistoryHash(hash);
       }
       // Backfills of old commits don't reliably emit `change_map_changed`
