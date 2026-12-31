@@ -250,6 +250,30 @@ export const orpcHandlers: Record<string, OrpcHandler> = {
   "github.listRepos": async () => [],
   "github.import": async () => baseSetDirResult(),
   "github.disconnect": async () => undefined,
+  "github.localAuthStatus": async () => ({
+    ghInstalled: true,
+    ghAuthenticated: true,
+    ghLogin: "demo",
+    ghUsesSsh: true,
+    sshAuthenticated: true,
+    sshLogin: "demo",
+    sshConfigReady: true,
+    privateRepos: ["demo/nix-darwin-private"],
+  }),
+  "github.configureNixSsh": async () => ({
+    ok: true,
+    message: "Verified ~/.ssh/config already includes github.com and refreshed GitHub CLI SSH settings.",
+  }),
+  "github.verifyNixPrivateRepo": async (input) => {
+    const repoRef = (input as { repoRef?: string } | undefined)?.repoRef ?? "demo/nix-darwin-private";
+    return {
+      ok: true,
+      repoRef,
+      rev: "0123456789abcdef",
+      message: `Verified: Nix fetched ${repoRef} over SSH (commit 0123456).`,
+      error: null,
+    };
+  },
   "evolveState.get": async () => {
     const { viewModelActions } = await import("@nixmac/state");
     return viewModelActions.getState().evolve ?? baseEvolveState();
