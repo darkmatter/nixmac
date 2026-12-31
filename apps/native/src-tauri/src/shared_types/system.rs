@@ -117,6 +117,30 @@ pub struct NixInstallState {
     pub last_error: Option<String>,
 }
 
+/// Result of probing whether Homebrew is installed on this Mac.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HomebrewCheckResult {
+    /// Whether `brew` is installed and callable.
+    pub installed: bool,
+    /// Detected `brew --version` header line, when installed.
+    pub version: Option<String>,
+}
+
+/// Status of the Homebrew onboarding installation flow.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, Type, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct HomebrewInstallState {
+    /// Whether Homebrew is installed; `None` until first checked.
+    pub installed: Option<bool>,
+    /// True while an install run is in flight.
+    pub installing: bool,
+    /// Current installer phase ("command-line-tools", "downloading", "installing"); `None` when idle.
+    pub install_phase: Option<String>,
+    /// Error from the last finished run, if it failed.
+    pub last_error: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub enum LaunchdItemType {
     LaunchAgent,

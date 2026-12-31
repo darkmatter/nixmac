@@ -34,3 +34,33 @@ pub async fn homebrew_add_items(
         .await
         .map_err(|e| capture_err("homebrew_add_items", e))
 }
+
+pub async fn check_homebrew_install(
+    app: AppHandle,
+) -> Result<shared_types::HomebrewCheckResult, String> {
+    let installed = crate::system::homebrew::is_installed();
+    let version = if installed {
+        crate::system::homebrew::get_version()
+    } else {
+        None
+    };
+    crate::state::homebrew_state::update(&app, |state| {
+        state.installed = Some(installed);
+        if installed {
+            state.last_error = None;
+        }
+    });
+    Ok(shared_types::HomebrewCheckResult { installed, version })
+}
+
+pub async fn get_homebrew_install_state(
+    app: AppHandle,
+) -> Result<shared_types::HomebrewInstallState, String> {
+    Ok(crate::state::homebrew_state::get(&app))
+}
+
+pub async fn start_homebrew_install(app: AppHandle) -> Result<shared_types::OkResult, String> {
+    crate::system::homebrew::install_stream(&app)
+        .map_err(|e| capture_err("start_homebrew_install", e))?;
+    Ok(shared_types::OkResult::yes())
+}

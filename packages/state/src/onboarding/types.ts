@@ -3,6 +3,7 @@ import type { HomebrewItem, LaunchdItem, SystemDefault } from "@nixmac/native/ip
 export type OnboardingStepId =
   | "permissions"
   | "nix-setup"
+  | "homebrew-setup"
   | "config-dir"
   | "setup"
   | "customizations"
@@ -43,6 +44,8 @@ export type OnboardingStateValues = {
   trackedCustomizationSources: Record<string, TrackedCustomizationSource>;
   /** In-progress inference form values, kept in memory while the wizard remounts steps. */
   inferenceSetupDraft: InferenceSetupDraft;
+  /** User explicitly skipped optional Homebrew setup for this session. */
+  homebrewSkipped: boolean;
   /** User chose to defer inference setup until the first build runs. */
   inferenceDeferred: boolean;
   /** Keep the success celebration mounted after the build gate is satisfied. */

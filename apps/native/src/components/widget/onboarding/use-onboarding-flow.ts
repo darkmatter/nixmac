@@ -30,6 +30,7 @@ export function useOnboardingFlow(): {
   const permissions = useViewModel((s) => s.permissions);
   const permissionsHydrated = useViewModel((s) => s.permissionsHydrated);
   const nixInstalled = useViewModel((s) => s.nixInstall?.installed ?? null);
+  const homebrewInstalled = useViewModel((s) => s.homebrewInstall?.installed ?? null);
   const configDir = useViewModel((s) => s.preferences?.configDir ?? "");
   const host = useViewModel((s) => s.preferences?.hostAttr ?? "");
   const hosts = useViewModel((s) => s.hosts);
@@ -42,6 +43,7 @@ export function useOnboardingFlow(): {
   const lastBuildAt = useViewModel((s) => s.onboardingState?.lastBuildAt ?? null);
   const completedAt = useViewModel((s) => s.onboardingState?.completedAt ?? null);
 
+  const homebrewSkipped = useOnboarding((s) => s.homebrewSkipped);
   const inferenceDeferred = useOnboarding((s) => s.inferenceDeferred);
   const celebrating = useOnboarding((s) => s.celebrating);
   const viewingStep = useOnboarding((s) => s.viewingStep);
@@ -54,6 +56,7 @@ export function useOnboardingFlow(): {
   // only gate on the Nix package manager itself. `darwinRebuildAvailable` is
   // still surfaced in the step as an optional check.
   const nixReady = nixInstalled === true || settings.nixInstalledOverride === true;
+  const homebrewReady = homebrewInstalled === true || homebrewSkipped;
   const configDirReady = Boolean(configDir);
   const flakeReady = configDirReady && Boolean(host) && hosts.includes(host);
 
@@ -62,6 +65,7 @@ export function useOnboardingFlow(): {
       computeOnboardingStep({
         permissionsReady,
         nixReady,
+        homebrewReady,
         configDirReady,
         flakeReady,
         macScanned: macScannedAt !== null,
@@ -73,6 +77,7 @@ export function useOnboardingFlow(): {
     [
       permissionsReady,
       nixReady,
+      homebrewReady,
       configDirReady,
       flakeReady,
       macScannedAt,

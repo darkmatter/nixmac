@@ -41,7 +41,7 @@ const meta = preview.meta({
 export default meta;
 
 const SAMPLE_HOSTS = ["macbook-pro", "mac-studio"];
-const STEP_ORDER = ["permissions", "nix-setup", "config-dir", "setup", "customizations", "inference", "build"];
+const STEP_ORDER = ["permissions", "nix-setup", "homebrew-setup", "config-dir", "setup", "customizations", "inference", "build"];
 
 const PERMISSION_DEFS = [
   {
@@ -188,14 +188,16 @@ function installBackend(startAt: string) {
     ) as Record<string, string>,
     nix: startIdx >= 2 ? { installed: true, darwin: true } : { installed: null, darwin: null },
     nixProbes: 0,
-    configDir: startIdx >= 3 ? "/Users/demo/.darwin" : "",
-    hosts: startIdx >= 3 ? SAMPLE_HOSTS : [],
-    hostAttr: startIdx >= 4 ? SAMPLE_HOSTS[0] : "",
-    flakeExists: startIdx >= 3,
-    macScannedAt: (startIdx >= 5 ? 1_700_000_000 : null) as number | null,
-    evolveProvider: (startIdx >= 6 ? "openrouter" : null) as string | null,
-    evolveModel: (startIdx >= 6 ? "~anthropic/claude-sonnet-latest" : null) as string | null,
-    loginDecided: startIdx >= 6,
+    homebrew: startIdx >= 3 ? { installed: true, installing: false, installPhase: null, lastError: null } : { installed: null, installing: false, installPhase: null, lastError: null },
+    homebrewProbes: 0,
+    configDir: startIdx >= 4 ? "/Users/demo/.darwin" : "",
+    hosts: startIdx >= 4 ? SAMPLE_HOSTS : [],
+    hostAttr: startIdx >= 5 ? SAMPLE_HOSTS[0] : "",
+    flakeExists: startIdx >= 4,
+    macScannedAt: (startIdx >= 6 ? 1_700_000_000 : null) as number | null,
+    evolveProvider: (startIdx >= 7 ? "openrouter" : null) as string | null,
+    evolveModel: (startIdx >= 7 ? "~anthropic/claude-sonnet-latest" : null) as string | null,
+    loginDecided: startIdx >= 7,
     lastBuildAt: null as number | null,
     githubConnected: false,
   };
@@ -220,6 +222,8 @@ function installBackend(startAt: string) {
         darwinRebuildAvailable: state.nix.darwin,
         installing: false,
       },
+      homebrewInstall: { ...state.homebrew },
+      homebrewLog: [],
       preferences: {
         configDir: state.configDir || null,
         hostAttr: state.hostAttr || null,
@@ -266,6 +270,7 @@ function installBackend(startAt: string) {
   onboardingActions.setState({
     trackedCustomizations: [],
     trackedCustomizationSources: {},
+    homebrewSkipped: false,
     inferenceDeferred: false,
     celebrating: false,
     viewingStep: null,
@@ -344,6 +349,24 @@ function installBackend(startAt: string) {
     darwinRebuildAvailable: state.nix.darwin,
     installing: false,
   }));
+
+  // homebrew — first probe reports missing, install marks installed.
+  patchOrpc("homebrew.checkInstall", async () => {
+    state.homebrewProbes += 1;
+    state.homebrew.installed = state.homebrewProbes >= 2;
+    syncVM();
+    return {
+      installed: Boolean(state.homebrew.installed),
+      version: state.homebrew.installed ? "Homebrew 4.5.0" : null,
+    };
+  });
+  patchOrpc("homebrew.installState", async () => ({ ...state.homebrew }));
+  patchOrpc("homebrew.installStart", async () => {
+    state.homebrew.installing = false;
+    state.homebrew.installed = true;
+    syncVM();
+    return { ok: true };
+  });
 
   // config / flake — importing or picking a dir populates hosts; bootstrap + set-host finishes.
   ensure("config");
@@ -569,6 +592,10 @@ export const NixSetup = meta.story({
     expect(scroller).toBeTruthy();
     expect(scroller.scrollWidth).toBeLessThanOrEqual(scroller.clientWidth + 1);
   },
+});
+
+export const HomebrewSetup = meta.story({
+  render: () => <OnboardingHarness startAt="homebrew-setup" />,
 });
 
 export const ConfigDirectory = meta.story({

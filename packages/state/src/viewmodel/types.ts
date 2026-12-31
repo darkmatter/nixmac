@@ -3,6 +3,7 @@ import type {
   EvolveState,
   GitStatus,
   GlobalPreferences,
+  HomebrewInstallState,
   NixInstallState,
   OnboardingState,
   PermissionsState,
@@ -47,6 +48,10 @@ export type ViewModelState = {
   promptHistory: string[];
   /** Mirrored nix / darwin-rebuild installation status; null until hydrated. */
   nixInstall: NixInstallState | null;
+  /** Mirrored Homebrew onboarding installation status; null until hydrated. */
+  homebrewInstall: HomebrewInstallState | null;
+  /** Streamed Homebrew installer output lines (last 500). */
+  homebrewLog: string[];
   /** Mirrored darwin-rebuild lifecycle status; null until hydrated. */
   rebuildStatus: RebuildStatus | null;
   /** Mirrored backend-owned secrets vault lifecycle; null until hydrated. */
