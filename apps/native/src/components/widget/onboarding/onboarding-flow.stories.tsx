@@ -79,8 +79,8 @@ const PERMISSION_DEFS = [
   {
     id: "app-management",
     name: "App Management",
-    description: "Recommended so darwin-rebuild can update apps it manages.",
-    required: false,
+    description: "Required so darwin-rebuild can update apps it manages.",
+    required: true,
     canRequestProgrammatically: false,
     instructions: "System Settings → Privacy & Security → App Management",
   },

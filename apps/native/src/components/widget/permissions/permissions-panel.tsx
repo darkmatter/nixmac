@@ -133,14 +133,13 @@ export function PermissionsPanel() {
         // Give the user a beat to grant access in System Settings, then re-probe.
         await new Promise((resolve) => setTimeout(resolve, 1000));
       } else if (permission.id === "app-management") {
-        // macOS cannot grant this programmatically and exposes no probe, so
-        // deep-link, give the user a beat, then re-probe; the backend keeps
-        // the row pending rather than report a false grant.
+        // macOS cannot grant App Management programmatically, so deep-link to
+        // the exact System Settings pane, give the user a moment, then re-probe.
         await tauriAPI.permissions.request(permission.id);
         setNotice({
           tone: "info",
           message:
-            "nixmac opened System Settings → Privacy & Security → App Management. Enable nixmac there, then return here. macOS does not let nixmac verify this permission, so this recommended row may remain pending.",
+            "nixmac opened System Settings → Privacy & Security → App Management. Enable nixmac there, then return here.",
         });
         await new Promise((resolve) => setTimeout(resolve, 1000));
       } else if (permission.id === HELPER_PERMISSION_ID) {
@@ -367,8 +366,8 @@ export function PermissionsPanel() {
 
       <p className="mt-5 text-muted-foreground/70 text-xs leading-relaxed">
         The unattended sync helper is installed once during onboarding so later builds can activate
-        without repeated password prompts. Full Disk Access is required for reliable activation; App
-        Management is recommended for managed app updates, but macOS does not let nixmac verify it.
+        without repeated password prompts. Full Disk Access and App Management are required for
+        reliable activation and managed app updates.
       </p>
     </>
   );

@@ -7,7 +7,7 @@
 //! - Desktop folder access
 //! - Documents folder access
 //! - Full Disk Access (FDA) - required for darwin-rebuild over SSH
-//! - App Management - recommended so activation can update managed apps
+//! - App Management - required so activation can update managed apps
 //! - Administrator privileges (sudo access)
 
 use crate::privileged_helper::reconcile::Reconciled;
@@ -16,6 +16,8 @@ use crate::system::helper_permission;
 use anyhow::Result;
 use log::{debug, info, warn};
 use std::fs;
+use std::ffi::CString;
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::Command;
 use tauri::{AppHandle, Runtime};
@@ -175,31 +177,28 @@ fn privileged_helper_permission(
 /// nix-darwin / home-manager activation trips it whenever it links or copies
 /// macOS apps into `/Applications` (e.g. `targets.darwin.copyApps`,
 /// `homebrew` casks, or any `system.activationScripts.applications` step), so
-/// a build that manages apps fails with the "updating apps over SSH" error
-/// without it.
+/// a build that manages apps fails without it.
 ///
-/// It is `required: false` (Recommended) on purpose:
-/// 1. macOS exposes no public API to probe this service, and the bundled
-///    `tauri-plugin-macos-permissions` (2.3.0) has no App Management command,
-///    so we cannot reliably observe it being granted. Marking it required
-///    would make `all_required_granted` impossible to satisfy and deadlock
-///    the onboarding permissions gate forever.
-/// 2. Full Disk Access may cover the underlying bundle-modification operation,
-///    but the App Management row describes the explicit App Management TCC
-///    service. Inferring this row from FDA makes the permissions screen report
-///    a false grant.
+/// Marked `required: true` so permission setup ensures App Management is
+/// enabled before onboarding continues. Once Full Disk Access is granted,
+/// nixmac reads macOS's per-user TCC database (`~/Library/Application
+/// Support/com.apple.TCC/TCC.db`) and system TCC database read-only to verify
+/// `kTCCServiceSystemPolicyAppBundles` for this app directly. If the user TCC
+/// database cannot be read even after Full Disk Access is resolved, the
+/// runtime `Unknown` safety valve relaxes `required` so onboarding never
+/// deadlocks.
 fn app_management_permission(status: PermissionStatus) -> Permission {
     Permission {
         id: "app-management".to_string(),
         name: "App Management".to_string(),
         description:
-            "Recommended so darwin-rebuild can update apps it manages (e.g. linking apps into /Applications)"
+            "Required so darwin-rebuild can update apps it manages (e.g. linking apps into /Applications)"
                 .to_string(),
-        required: false,
+        required: true,
         can_request_programmatically: false,
         status,
         instructions: Some(
-            "Open System Settings → Privacy & Security → App Management and enable nixmac. macOS does not expose a reliable way for nixmac to verify this grant."
+            "First make sure nixmac is in your Applications folder. Then open System Settings → Privacy & Security → App Management and enable nixmac."
                 .to_string(),
         ),
     }
@@ -404,6 +403,7 @@ pub fn check_all_permissions<R: Runtime>(app: &AppHandle<R>) -> PermissionsState
 
     let mut permissions = get_default_permissions();
     let mut all_required_granted = true; // assume true until proven otherwise
+    let mut full_disk_status = PermissionStatus::Pending;
 
     // Fill in each permission status and update all_required_granted on the fly
     for perm in &mut permissions {
@@ -420,24 +420,30 @@ pub fn check_all_permissions<R: Runtime>(app: &AppHandle<R>) -> PermissionsState
                 "admin" => check_admin_privileges(),
                 "full-disk" => {
                     let (status, detail) = check_full_disk_access();
+                    full_disk_status = status;
                     // Keep the default "how to grant it" text unless the probe
                     // has something more accurate to say.
                     if let Some(detail) = detail {
                         perm.instructions = Some(detail);
                     }
-                    // A probe that could not decide must not keep the gate shut
-                    // — the same reasoning that makes app-management Recommended
-                    // rather than Required (see `app_management_permission`),
-                    // except discovered at runtime. Requiring access we cannot
-                    // verify shows a permissions banner to users who may well
-                    // have granted it. Only this row relaxes: every other
-                    // `Unknown` still blocks.
+                    // A probe that could not decide must not keep the gate shut.
+                    // Requiring access we cannot verify shows a permissions
+                    // banner to users who may well have granted it.
                     if status == PermissionStatus::Unknown {
                         perm.required = false;
                     }
                     status
                 }
-                "app-management" => check_app_management(),
+                "app-management" => {
+                    let (status, detail) = check_app_management(app, full_disk_status);
+                    if let Some(detail) = detail {
+                        perm.instructions = Some(detail);
+                    }
+                    if status == PermissionStatus::Unknown {
+                        perm.required = false;
+                    }
+                    status
+                }
                 other => {
                     debug_assert!(false, "no probe for permission id {other:?}");
                     PermissionStatus::Unknown
@@ -614,8 +620,16 @@ pub fn request_permission<R: Runtime>(
                     "x-apple.systempreferences:com.apple.preference.security?Privacy_AppBundles",
                 ])
                 .spawn();
-
-            Ok(app_management_permission(check_app_management()))
+            let (full_disk_status, _) = check_full_disk_access();
+            let (status, detail) = check_app_management(app, full_disk_status);
+            let mut perm = app_management_permission(status);
+            if let Some(detail) = detail {
+                perm.instructions = Some(detail);
+            }
+            if status == PermissionStatus::Unknown {
+                perm.required = false;
+            }
+            Ok(perm)
         }
         // Grant: record the decision, then reconcile under it. First-time
         // registration and repairing a half-finished one are the same step, and
@@ -657,15 +671,233 @@ pub(crate) fn helper_row(report: &Reconciled) -> Permission {
     )
 }
 
-/// Best-effort App Management status.
-///
-/// macOS provides no public API to read `kTCCServiceSystemPolicyAppBundles`,
-/// and the bundled permissions plugin has no command for it. Full Disk Access
-/// can authorize the same underlying app-bundle updates, but it is a different
-/// TCC service and does not mean App Management itself is granted. Keep this as
-/// `Pending` so the UI never displays a false positive.
-fn check_app_management() -> PermissionStatus {
-    PermissionStatus::Pending
+const APP_MANAGEMENT_TCC_SERVICE: &str = "kTCCServiceSystemPolicyAppBundles";
+const TCC_AUTH_DENIED: i32 = 0;
+const TCC_AUTH_ALLOWED: i32 = 2;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TccProbeOutcome {
+    Granted,
+    Denied,
+    NotFound,
+    PermissionDenied,
+    Unavailable,
+}
+
+fn app_management_tcc_clients<R: Runtime>(app: &AppHandle<R>) -> Vec<String> {
+    let mut clients = vec![app.config().identifier.clone()];
+    if let Ok(exe) = std::env::current_exe() {
+        let exe_str = exe.to_string_lossy().into_owned();
+        if !clients.contains(&exe_str) {
+            clients.push(exe_str);
+        }
+    }
+    clients
+}
+
+fn query_tcc_app_management(db_path: &Path, clients: &[String]) -> TccProbeOutcome {
+    if clients.is_empty() {
+        return TccProbeOutcome::Unavailable;
+    }
+
+    match fs::File::open(db_path) {
+        Ok(_) => {}
+        Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => {
+            return TccProbeOutcome::PermissionDenied;
+        }
+        Err(_) => return TccProbeOutcome::Unavailable,
+    }
+
+    let path_str = db_path.to_string_lossy();
+    let encoded = path_str.replace('%', "%25").replace('?', "%3F").replace('#', "%23");
+    let uris = [
+        format!("file:{encoded}?mode=ro"),
+        format!("file:{encoded}?mode=ro&immutable=1"),
+    ];
+
+    for uri in &uris {
+        if let Some(outcome) = query_tcc_uri(uri, clients) {
+            return outcome;
+        }
+    }
+
+    TccProbeOutcome::Unavailable
+}
+
+fn query_tcc_uri(uri: &str, clients: &[String]) -> Option<TccProbeOutcome> {
+    let c_uri = CString::new(uri).ok()?;
+    let mut db: *mut libsqlite3_sys::sqlite3 = std::ptr::null_mut();
+    let open_flags = libsqlite3_sys::SQLITE_OPEN_READONLY
+        | libsqlite3_sys::SQLITE_OPEN_URI
+        | libsqlite3_sys::SQLITE_OPEN_NOMUTEX;
+
+    // SAFETY: `c_uri` is a valid NUL-terminated string and `db` is a valid out-pointer.
+    let rc = unsafe {
+        libsqlite3_sys::sqlite3_open_v2(c_uri.as_ptr(), &mut db, open_flags, std::ptr::null())
+    };
+    if rc != libsqlite3_sys::SQLITE_OK || db.is_null() {
+        if !db.is_null() {
+            // SAFETY: `db` was allocated by `sqlite3_open_v2`.
+            unsafe {
+                libsqlite3_sys::sqlite3_close(db);
+            }
+        }
+        return None;
+    }
+
+    struct DbGuard(*mut libsqlite3_sys::sqlite3);
+    impl Drop for DbGuard {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is an open sqlite3 handle owned by this guard.
+            unsafe {
+                libsqlite3_sys::sqlite3_close(self.0);
+            }
+        }
+    }
+    let _guard = DbGuard(db);
+
+    let sql = CString::new(
+        "SELECT auth_value FROM access WHERE service = ?1 AND client = ?2 ORDER BY auth_value DESC LIMIT 1",
+    )
+    .ok()?;
+    let mut stmt: *mut libsqlite3_sys::sqlite3_stmt = std::ptr::null_mut();
+    // SAFETY: `db` is open and `sql` is a valid NUL-terminated query.
+    let prep_rc = unsafe {
+        libsqlite3_sys::sqlite3_prepare_v2(
+            db,
+            sql.as_ptr(),
+            -1,
+            &mut stmt,
+            std::ptr::null_mut(),
+        )
+    };
+    if prep_rc != libsqlite3_sys::SQLITE_OK || stmt.is_null() {
+        return None;
+    }
+
+    struct StmtGuard(*mut libsqlite3_sys::sqlite3_stmt);
+    impl Drop for StmtGuard {
+        fn drop(&mut self) {
+            // SAFETY: `self.0` is a prepared sqlite3 statement owned by this guard.
+            unsafe {
+                libsqlite3_sys::sqlite3_finalize(self.0);
+            }
+        }
+    }
+    let _stmt_guard = StmtGuard(stmt);
+
+    let mut saw_denied = false;
+    for client in clients {
+        // SAFETY: `stmt` is valid and owned by `_stmt_guard`.
+        unsafe {
+            libsqlite3_sys::sqlite3_reset(stmt);
+            libsqlite3_sys::sqlite3_clear_bindings(stmt);
+            libsqlite3_sys::sqlite3_bind_text(
+                stmt,
+                1,
+                APP_MANAGEMENT_TCC_SERVICE.as_ptr().cast(),
+                APP_MANAGEMENT_TCC_SERVICE.len() as i32,
+                libsqlite3_sys::SQLITE_TRANSIENT(),
+            );
+            libsqlite3_sys::sqlite3_bind_text(
+                stmt,
+                2,
+                client.as_ptr().cast(),
+                client.len() as i32,
+                libsqlite3_sys::SQLITE_TRANSIENT(),
+            );
+            let step_rc = libsqlite3_sys::sqlite3_step(stmt);
+            if step_rc == libsqlite3_sys::SQLITE_ROW {
+                let auth_value = libsqlite3_sys::sqlite3_column_int(stmt, 0);
+                if auth_value == TCC_AUTH_ALLOWED {
+                    return Some(TccProbeOutcome::Granted);
+                }
+                if auth_value == TCC_AUTH_DENIED {
+                    saw_denied = true;
+                }
+            } else if step_rc != libsqlite3_sys::SQLITE_DONE {
+                return None;
+            }
+        }
+    }
+
+    if saw_denied {
+        Some(TccProbeOutcome::Denied)
+    } else {
+        Some(TccProbeOutcome::NotFound)
+    }
+}
+
+fn resolve_app_management_from_outcomes(
+    user_outcome: TccProbeOutcome,
+    system_outcome: TccProbeOutcome,
+    full_disk_status: PermissionStatus,
+) -> (PermissionStatus, Option<String>) {
+    // On macOS, `kTCCServiceSystemPolicyAppBundles` grants are recorded in the
+    // per-user TCC database (`~/Library/Application Support/com.apple.TCC/TCC.db`),
+    // while MDM/system policies may live in `/Library/Application Support/com.apple.TCC/TCC.db`.
+    // An explicit grant or denial in either database is authoritative; when
+    // neither has a row, only a readable per-user TCC database proves the
+    // permission has not been granted yet (`Pending`), preventing an empty
+    // system database from deadlocking when user TCC is unreadable.
+    if user_outcome == TccProbeOutcome::Granted || system_outcome == TccProbeOutcome::Granted {
+        return (PermissionStatus::Granted, None);
+    }
+    if user_outcome == TccProbeOutcome::Denied || system_outcome == TccProbeOutcome::Denied {
+        return (PermissionStatus::Denied, None);
+    }
+    match user_outcome {
+        TccProbeOutcome::NotFound => (PermissionStatus::Pending, None),
+        TccProbeOutcome::PermissionDenied => match full_disk_status {
+            PermissionStatus::Denied | PermissionStatus::Pending => (
+                PermissionStatus::Pending,
+                Some(
+                    "Grant Full Disk Access first so nixmac can verify App Management, then enable nixmac in System Settings → Privacy & Security → App Management."
+                        .to_string(),
+                ),
+            ),
+            PermissionStatus::Granted | PermissionStatus::Unknown => (
+                PermissionStatus::Unknown,
+                Some(
+                    "Could not verify App Management because macOS blocked access to the per-user TCC database. Enable nixmac under System Settings → Privacy & Security → App Management."
+                        .to_string(),
+                ),
+            ),
+        },
+        TccProbeOutcome::Unavailable => (
+            PermissionStatus::Unknown,
+            Some(
+                "Could not determine App Management status on this Mac. Enable nixmac under System Settings → Privacy & Security → App Management."
+                    .to_string(),
+            ),
+        ),
+        TccProbeOutcome::Granted | TccProbeOutcome::Denied => unreachable!(),
+    }
+}
+
+/// Checks App Management (`kTCCServiceSystemPolicyAppBundles`) in macOS TCC.
+fn check_app_management<R: Runtime>(
+    app: &AppHandle<R>,
+    full_disk_status: PermissionStatus,
+) -> (PermissionStatus, Option<String>) {
+    if skip_permissions_enabled() {
+        return (PermissionStatus::Granted, None);
+    }
+
+    let clients = app_management_tcc_clients(app);
+    let user_outcome = dirs::home_dir()
+        .map(|home| {
+            query_tcc_app_management(
+                &home.join("Library/Application Support/com.apple.TCC/TCC.db"),
+                &clients,
+            )
+        })
+        .unwrap_or(TccProbeOutcome::Unavailable);
+    let system_outcome = query_tcc_app_management(
+        Path::new("/Library/Application Support/com.apple.TCC/TCC.db"),
+        &clients,
+    );
+    resolve_app_management_from_outcomes(user_outcome, system_outcome, full_disk_status)
 }
 
 #[cfg(test)]
@@ -744,22 +976,17 @@ mod tests {
     }
 
     #[test]
-    fn app_management_is_present_and_recommended_not_required() {
+    fn app_management_is_present_and_required() {
         let perms = get_default_permissions();
         let app_mgmt = perms
             .iter()
             .find(|p| p.id == "app-management")
             .expect("app-management permission should be registered");
 
-        // Recommended, not required: macOS exposes no reliable probe for App
-        // Management, so requiring it would deadlock the onboarding gate
-        // (all_required_granted could never become true).
-        assert!(!app_mgmt.required);
+        assert!(app_mgmt.required);
         assert!(!app_mgmt.can_request_programmatically);
-
-        // It must not count toward the required-permission gate.
         assert!(
-            !perms
+            perms
                 .iter()
                 .filter(|p| p.required)
                 .any(|p| p.id == "app-management")
@@ -784,11 +1011,151 @@ mod tests {
         }
     }
 
-    #[test]
-    fn app_management_is_not_inferred_from_full_disk_access() {
-        assert_eq!(check_app_management(), PermissionStatus::Pending);
+    fn create_test_tcc_db(path: &Path, rows: &[(&str, &str, i32)]) {
+        use diesel::connection::SimpleConnection;
+        use diesel::{Connection, SqliteConnection};
+
+        let mut conn = SqliteConnection::establish(path.to_str().unwrap()).expect("create sqlite");
+        conn.batch_execute(
+            "CREATE TABLE access (service TEXT NOT NULL, client TEXT NOT NULL, auth_value INTEGER NOT NULL);",
+        )
+        .expect("create access table");
+        for (service, client, auth_value) in rows {
+            let stmt = format!(
+                "INSERT INTO access (service, client, auth_value) VALUES ('{service}', '{client}', {auth_value});"
+            );
+            conn.batch_execute(&stmt).expect("insert row");
+        }
     }
 
+    #[test]
+    fn app_management_tcc_probe_detects_granted_denied_and_pending() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let clients = vec!["com.darkmatter.nixmac".to_string()];
+
+        let granted_db = dir.path().join("granted.db");
+        create_test_tcc_db(
+            &granted_db,
+            &[
+                ("kTCCServiceSystemPolicyAllFiles", "com.darkmatter.nixmac", 2),
+                (APP_MANAGEMENT_TCC_SERVICE, "com.darkmatter.nixmac", 2),
+            ],
+        );
+        assert_eq!(
+            query_tcc_app_management(&granted_db, &clients),
+            TccProbeOutcome::Granted
+        );
+
+        let denied_db = dir.path().join("denied.db");
+        create_test_tcc_db(
+            &denied_db,
+            &[(APP_MANAGEMENT_TCC_SERVICE, "com.darkmatter.nixmac", 0)],
+        );
+        assert_eq!(
+            query_tcc_app_management(&denied_db, &clients),
+            TccProbeOutcome::Denied
+        );
+
+        // Full Disk Access alone must never satisfy App Management.
+        let fda_only_db = dir.path().join("fda-only.db");
+        create_test_tcc_db(
+            &fda_only_db,
+            &[
+                ("kTCCServiceSystemPolicyAllFiles", "com.darkmatter.nixmac", 2),
+                (APP_MANAGEMENT_TCC_SERVICE, "com.other.app", 2),
+            ],
+        );
+        assert_eq!(
+            query_tcc_app_management(&fda_only_db, &clients),
+            TccProbeOutcome::NotFound
+        );
+
+        let missing_db = dir.path().join("missing.db");
+        assert_eq!(
+            query_tcc_app_management(&missing_db, &clients),
+            TccProbeOutcome::Unavailable
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn app_management_tcc_probe_reads_readonly_database() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().expect("tempdir");
+        let db_path = dir.path().join("readonly.db");
+        create_test_tcc_db(
+            &db_path,
+            &[(APP_MANAGEMENT_TCC_SERVICE, "com.darkmatter.nixmac", 2)],
+        );
+        let mut perms = fs::metadata(&db_path).expect("metadata").permissions();
+        perms.set_mode(0o444);
+        fs::set_permissions(&db_path, perms).expect("chmod 0444");
+
+        let outcome =
+            query_tcc_app_management(&db_path, &["com.darkmatter.nixmac".to_string()]);
+        assert_eq!(outcome, TccProbeOutcome::Granted);
+    }
+
+    #[test]
+    fn app_management_outcome_resolution_honors_user_and_system_tcc_without_deadlocking() {
+        // Per-user TCC grant succeeds even when system TCC has no AppBundles rows.
+        let (status, detail) = resolve_app_management_from_outcomes(
+            TccProbeOutcome::Granted,
+            TccProbeOutcome::NotFound,
+            PermissionStatus::Granted,
+        );
+        assert_eq!(status, PermissionStatus::Granted);
+        assert!(detail.is_none());
+
+        // System TCC grant (e.g. MDM) succeeds even when user TCC has no row.
+        let (status, detail) = resolve_app_management_from_outcomes(
+            TccProbeOutcome::NotFound,
+            TccProbeOutcome::Granted,
+            PermissionStatus::Granted,
+        );
+        assert_eq!(status, PermissionStatus::Granted);
+        assert!(detail.is_none());
+
+        // Readable per-user TCC with no grant stays Pending (required).
+        let (status, detail) = resolve_app_management_from_outcomes(
+            TccProbeOutcome::NotFound,
+            TccProbeOutcome::NotFound,
+            PermissionStatus::Granted,
+        );
+        assert_eq!(status, PermissionStatus::Pending);
+        assert!(detail.is_none());
+
+        // Blocked per-user TCC before FDA is granted stays Pending with FDA guidance,
+        // even when system TCC is readable with no AppBundles rows.
+        let (status, detail) = resolve_app_management_from_outcomes(
+            TccProbeOutcome::PermissionDenied,
+            TccProbeOutcome::NotFound,
+            PermissionStatus::Denied,
+        );
+        assert_eq!(status, PermissionStatus::Pending);
+        assert!(detail.unwrap().contains("Grant Full Disk Access first"));
+
+        // Blocked per-user TCC when FDA is already Granted or Unknown degrades to Unknown (no deadlock).
+        for fda_status in [PermissionStatus::Granted, PermissionStatus::Unknown] {
+            let (status, detail) = resolve_app_management_from_outcomes(
+                TccProbeOutcome::PermissionDenied,
+                TccProbeOutcome::NotFound,
+                fda_status,
+            );
+            assert_eq!(status, PermissionStatus::Unknown);
+            assert!(detail.is_some());
+        }
+
+        // Missing per-user TCC database degrades to Unknown even when system TCC has no row.
+        let (status, detail) = resolve_app_management_from_outcomes(
+            TccProbeOutcome::Unavailable,
+            TccProbeOutcome::NotFound,
+            PermissionStatus::Granted,
+        );
+        assert_eq!(status, PermissionStatus::Unknown);
+        assert!(detail.is_some());
+    }
     #[test]
     fn check_folder_access_returns_granted_for_existing_directory() {
         let temp = tempfile::tempdir().unwrap();
