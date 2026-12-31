@@ -1,5 +1,4 @@
 import { tauriAPI } from "@/ipc/api";
-import { getTelemetry } from "@/lib/telemetry/instance";
 import { useViewModel } from "@nixmac/state";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
@@ -27,29 +26,27 @@ export function useDiagnosticsNotice(): void {
     if (!hydrated || acknowledged || shown.current) return;
     shown.current = true;
 
+    let didAcknowledge = false;
     const acknowledge = () => {
+      if (didAcknowledge) return;
+      didAcknowledge = true;
       void tauriAPI.ui.setPrefs({ diagnosticsNoticeAcknowledged: true });
     };
 
-    toast.info("Anonymous diagnostics are enabled", {
+    const toastId = toast.info("Anonymous diagnostics are enabled", {
       description:
         "It would help us a lot if you kept this enabled. No file contents or personal data are ever sent. However, you can turn this off anytime in Settings → General.",
       duration: 30000,
-      // sonner fires exactly one of these: onDismiss for manual close,
-      // onAutoClose for duration expiry. An action click closes the toast
-      // without firing either, but that path acknowledges via setPrefs below.
+      // sonner fires onDismiss for manual close and onAutoClose for duration
+      // expiry; an action click closes the toast without firing either, so the
+      // button also calls acknowledge() directly.
       onDismiss: acknowledge,
       onAutoClose: acknowledge,
       action: {
-        label: "Turn off",
+        label: "Dismiss",
         onClick: () => {
-          // setPrefs also marks the notice acknowledged backend-side.
-          void tauriAPI.ui.setPrefs({ sendDiagnostics: false });
-          getTelemetry().setEnabled(false);
-          // The Rust OTEL pipeline reads the pref once at startup, so error
-          // reporting keeps running until relaunch (same caveat as the
-          // Settings toggle, which discloses "Restart required").
-          toast.info("Diagnostics turned off. Restart nixmac to fully stop background reporting.");
+          acknowledge();
+          toast.dismiss(toastId);
         },
       },
     });
